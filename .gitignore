@@ -1,0 +1,54 @@
+# Local state, private notes and generated caches
+.data/
+.freebuff/
+logs/
+*.log
+.koma-*.log
+.server-pids
+/AGENTS.md
+/TODO.md
+/index.html
+/Feature.txt
+/REDDIT-*.md
+/artwork/
+/release/
+/runtime/
+
+# Dependencies and Python caches
+node_modules/
+.venv/
+__pycache__/
+
+# Build outputs
+/rust/target/
+/rust/dist/
+/android/.gradle/
+/android/app/build/
+/android/app/.cxx/
+/android/local.properties
+*.apk
+/Koma-Setup.exe
+
+# Streaming server state
+/servers/logs/
+/servers/.server-pids
+/servers/TODO.md
+/servers/anivault-scraper/dist/
+/servers/allanime-api/.venv/
+/servers/allanime-api/__pycache__/
+
+# Private OAuth, signing and application configuration
+.env
+.env.*
+!.env.example
+auth.json
+*.keystore
+*.jks
+*.p12
+*.pfx
+
+# Generated Android assets (built by android/sync-assets.mjs)
+/android/app/src/main/assets/nodejs-project/
+/android/app/src/main/assets/dir.list
+/android/app/src/main/assets/file.list
+/android/app/src/main/assets/splash.html

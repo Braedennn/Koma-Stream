@@ -1,0 +1,24 @@
+{
+  "name": "koma",
+  "version": "1.11.3",
+  "description": "Koma: a local-first anime and manga app for Windows, Android phones and Android TV.",
+  "private": true,
+  "type": "module",
+  "main": "server.js",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Braedennn/Koma-Stream.git"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node tools/test.mjs",
+    "test:rust": "cargo test --manifest-path rust/Cargo.toml --locked",
+    "stage": "node tools/stage-runtime.mjs",
+    "android:assets": "node android/sync-assets.mjs"
+  },
+  "engines": {
+    "node": ">=18.17"
+  }
+}

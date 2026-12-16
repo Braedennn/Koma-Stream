@@ -1,0 +1,130 @@
+use crate::{
+    app::{AppContext, Route},
+    components::{ErrorMessage, Loading},
+    model::{pretty, string_at},
+};
+use dioxus::prelude::*;
+use serde_json::{Value, json};
+
+#[component]
+pub fn MangaDetails(id: String) -> Element {
+    let context = use_context::<AppContext>();
+    let request = use_resource(move || {
+        let api = context.api;
+        let id = id.clone();
+        async move {
+            let manga = api.get(&format!("/api/manga/{id}")).await?;
+            let feed = api
+                .get(&format!("/api/manga/{id}/chapters"))
+                .await
+                .unwrap_or_else(|_| json!({ "chapters": [] }));
+            Ok::<Value, crate::api::ApiError>(json!({ "manga": manga, "feed": feed }))
+        }
+    });
+    let oldest_first = use_signal(|| true);
+    let snapshot = request.read();
+    match &*snapshot {
+        None => rsx! { Loading { label: "Opening manga…" } },
+        Some(Err(error)) => rsx! { ErrorMessage { message: error.to_string() } },
+        Some(Ok(data)) => render_details(context, data, oldest_first),
+    }
+}
+
+fn render_details(context: AppContext, data: &Value, mut oldest_first: Signal<bool>) -> Element {
+    let manga = &data["manga"];
+    let id = string_at(manga, &["id"]).unwrap_or_default();
+    let title = string_at(manga, &["title"]).unwrap_or_else(|| "Untitled manga".into());
+    let description = string_at(manga, &["description"])
+        .unwrap_or_default()
+        .replace("\n\n", " ")
+        .replace('\n', " ");
+    let cover = string_at(manga, &["cover"]).map(|path| context.api.absolute(&path));
+    let chapters = data["feed"]
+        .get("chapters")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let saved = context.state.read().saved.reading.get(&id).cloned();
+    let resume = saved.as_ref().and_then(|progress| chapters.iter().find(|chapter| string_at(chapter, &["id"]).as_deref() == Some(&progress.chapter_id)).cloned())
+        .or_else(|| saved.as_ref().map(|progress| json!({ "id": progress.chapter_id, "chapter": progress.chapter, "title": "" })));
+    let start = resume.clone().or_else(|| chapters.last().cloned());
+    let tags = manga
+        .get("tags")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .take(6)
+        .map(ToOwned::to_owned)
+        .collect::<Vec<_>>();
+    let mut ordered = chapters.clone();
+    if oldest_first() {
+        ordered.reverse();
+    }
+    rsx! {
+        section { class: "rust-detail",
+            if let Some(cover) = &cover { div { class: "rust-detail-backdrop", style: "background-image:url('{cover}')" } }
+            div { class: "rust-detail-body",
+                if let Some(cover) = &cover { img { class: "rust-detail-poster", src: "{cover}", alt: "Cover of {title}" } }
+                div { class: "rust-detail-copy",
+                    button { class: "btn btn-ghost btn-sm", onclick: move |_| context.navigate(Route::Manga), "← Manga" }
+                    h1 { {title.clone()} }
+                    if let Some(alternate) = string_at(manga, &["altTitle"]) { p { class: "d-alt", {alternate} } }
+                    div { class: "chips",
+                        span { class: "chip", "Manga" }
+                        if let Some(status) = string_at(manga, &["status"]) { span { class: "chip", {pretty(&status)} } }
+                        if let Some(year) = manga.get("year").and_then(Value::as_i64) { span { class: "chip", "{year}" } }
+                        if let Some(chapter) = string_at(manga, &["lastChapter"]) { span { class: "chip", "Chapter {chapter}" } }
+                        for tag in tags { span { class: "chip", {tag} } }
+                    }
+                    if !description.is_empty() { p { class: "description", {description} } }
+                    div { class: "d-actions",
+                        if let Some(start) = &start {
+                            button { class: "btn btn-primary", onclick: {
+                                let chapter_id = string_at(start, &["id"]).unwrap_or_default();
+                                move |_| context.navigate(Route::Reader(chapter_id.clone()))
+                            }, if resume.is_some() { "Continue reading" } else { "Start reading" } }
+                        }
+                        span { class: "chip", "{chapters.len()} chapters" }
+                    }
+                }
+            }
+        }
+        section { class: "panel manga-details-panel",
+            div { class: "manga-chapters-head",
+                div { h2 { "Chapters" }, p { "English chapters available to read in Koma." } }
+                button { class: "btn btn-ghost btn-sm", onclick: move |_| oldest_first.toggle(), if oldest_first() { "Newest first" } else { "Oldest first" } }
+            }
+            if ordered.is_empty() {
+                div { class: "empty-state", h2 { "No English chapters yet" }, p { "No English chapters are available to read in Koma yet." } }
+            } else {
+                div { class: "manga-chapter-list", for chapter in ordered {
+                    {chapter_row(context, &chapter, saved.as_ref().map(|entry| entry.chapter_id.as_str()))}
+                } }
+            }
+        }
+    }
+}
+
+fn chapter_row(context: AppContext, chapter: &Value, current: Option<&str>) -> Element {
+    let id = string_at(chapter, &["id"]).unwrap_or_default();
+    let number = string_at(chapter, &["chapter"]).unwrap_or_else(|| "?".into());
+    let title = string_at(chapter, &["title"]).unwrap_or_else(|| "Untitled chapter".into());
+    let group = string_at(chapter, &["group"]).unwrap_or_default();
+    let pages = chapter
+        .get("pages")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+    let class_name = if current == Some(id.as_str()) {
+        "manga-chapter current"
+    } else {
+        "manga-chapter"
+    };
+    rsx! {
+        button { class: class_name, onclick: move |_| context.navigate(Route::Reader(id.clone())),
+            span { class: "manga-chapter-number", "Chapter {number}" }
+            span { class: "manga-chapter-name", {title} if !group.is_empty() { small { {group} } } }
+            span { class: "manga-chapter-pages", if pages > 0 { "{pages} pages" } else { "" } }
+        }
+    }
+}

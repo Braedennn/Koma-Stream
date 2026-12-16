@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { continuedSpecialOffset, entryHoldsPart } from './streaming.js';
+
+const special = { idMal: 51535, format: 'SPECIAL', episodes: 1 };
+const mergedSpecial = {
+  proven: true,
+  episodes: [
+    { num: 1, mal: 51535 },
+    { num: 2, mal: 51535 },
+  ],
+};
+
+test('a one-episode special can start a merged Anikoto entry with the same MAL id', () => {
+  assert.equal(entryHoldsPart(special, mergedSpecial), true);
+});
+
+test('a special whose MAL id only appears later in a merged entry is not played from episode 1', () => {
+  const entry = { proven: true, episodes: [{ num: 1, mal: 40028 }, { num: 2, mal: 51535 }] };
+  assert.equal(entryHoldsPart(special, entry), false);
+});
+
+test('an ordinary season still requires an exact episode count', () => {
+  assert.equal(entryHoldsPart({ ...special, format: 'TV' }, mergedSpecial), false);
+});
+
+test('an unproven or incomplete source entry is still rejected', () => {
+  assert.equal(entryHoldsPart(special, { ...mergedSpecial, proven: false }), false);
+  assert.equal(entryHoldsPart({ idMal: 51535, format: 'TV', episodes: 12 }, {
+    proven: true,
+    episodes: Array.from({ length: 11 }, (_, i) => ({ num: i + 1, mal: 51535 })),
+  }), false);
+});
+
+test('a proven exact-length entry remains valid', () => {
+  assert.equal(entryHoldsPart(special, { proven: true, episodes: [{ num: 1, mal: 51535 }] }), true);
+});
+
+const special2 = {
+  idMal: null,
+  format: 'SPECIAL',
+  episodes: 1,
+  title: { english: 'Attack on Titan Final Season THE FINAL CHAPTERS Special 2' },
+};
+const special1Prequel = { idMal: 51535, format: 'SPECIAL', episodes: 1 };
+
+test('a MAL-less Special 2 follows its proven Special 1 prequel in a two-episode entry', () => {
+  assert.equal(continuedSpecialOffset(special2, special1Prequel, mergedSpecial), 1);
+});
+
+test('a continued special is not offset into a longer or unproven entry', () => {
+  const longer = { proven: true, episodes: [...mergedSpecial.episodes, { num: 3, mal: 16498 }] };
+  assert.equal(continuedSpecialOffset(special2, special1Prequel, longer), -1);
+  assert.equal(continuedSpecialOffset(special2, special1Prequel, { ...mergedSpecial, proven: false }), -1);
+});
+
+test('a continued special requires the prequel MAL id at source episode 1', () => {
+  const wrongStart = { proven: true, episodes: [{ num: 1, mal: 16498 }, { num: 2, mal: 51535 }] };
+  assert.equal(continuedSpecialOffset(special2, special1Prequel, wrongStart), -1);
+  assert.equal(continuedSpecialOffset(special2, { ...special1Prequel, idMal: null }, mergedSpecial), -1);
+});
+
+test('Special 1 and specials with their own MAL id keep the direct mapping path', () => {
+  const first = { ...special2, title: { english: 'Attack on Titan Final Season THE FINAL CHAPTERS Special 1' } };
+  assert.equal(continuedSpecialOffset(first, special1Prequel, mergedSpecial), -1);
+  assert.equal(continuedSpecialOffset({ ...special2, idMal: 54959 }, special1Prequel, mergedSpecial), -1);
+});

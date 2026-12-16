@@ -1,0 +1,49 @@
+[package]
+name = "koma-rust"
+version = "1.11.3"
+edition = "2024"
+rust-version = "1.88"
+description = "Koma's Rust interface and desktop/mobile application shell"
+license = "MIT"
+
+[lib]
+name = "koma_rust"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "koma"
+path = "src/main.rs"
+
+[features]
+default = []
+tv = []
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+dioxus = { version = "0.7.3", features = ["router"] }
+iana-time-zone = "0.1"
+reqwest = { version = "0.12.24", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1", default-features = false, features = ["time"] }
+url = "2.5"
+webbrowser = "1.2"
+
+[target.'cfg(windows)'.dependencies]
+semver = "1"
+sha2 = "0.10"
+tempfile = "3"
+windows-sys = { version = "0.61.2", features = ["Win32_Security_Cryptography", "Win32_Foundation"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] }
+dioxus = { version = "0.7.3", features = ["desktop"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+dioxus = { version = "0.7.3", features = ["mobile"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

@@ -1,0 +1,16 @@
+/* Dioxus owns one application root; Koma's public styles remain the sole visual theme. */
+.rust-app { min-height: 100vh; display: flex; flex-direction: column; }
+.rust-app > main { flex: 1; }
+#koma-player[data-window-full] {
+  position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 10000;
+  aspect-ratio: auto; border: none; border-radius: 0;
+}
+html.fs-video { overflow: hidden; }
+.rust-app, .rust-app * { -webkit-user-drag: none; }
+html.in-app .title-drag { position:absolute; inset:0; z-index:-1; }
+.shelf-menu[popover] { margin:0; inset:auto; color:var(--text); }
+.hero-aud:not(:has(.aud)) { display:none; }
+#__dx-toast { display: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

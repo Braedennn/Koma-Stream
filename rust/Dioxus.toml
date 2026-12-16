@@ -1,0 +1,16 @@
+[application]
+name = "Koma"
+default_platform = "desktop"
+out_dir = "dist"
+asset_dir = "assets"
+
+[web.app]
+title = "Koma"
+base_path = "."
+
+[web.watcher]
+reload_html = true
+watch_path = ["src", "assets"]
+
+[desktop]
+window_title = "Koma"

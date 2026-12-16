@@ -1,0 +1,126 @@
+Unicode True
+!include "MUI2.nsh"
+!include "FileFunc.nsh"
+!include "LogicLib.nsh"
+!include "x64.nsh"
+!define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\KomaRust"
+!define EDGEKEY "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+!define MUI_ICON "..\assets\icon.ico"
+!define MUI_UNICON "..\assets\icon.ico"
+Name "Koma"
+OutFile "dist\Koma-Setup-x64.exe"
+InstallDir "$LOCALAPPDATA\Programs\Koma Rust"
+RequestExecutionLevel user
+SetCompressor /SOLID zlib
+BrandingText "Koma"
+VIProductVersion "1.11.3.0"
+VIAddVersionKey "ProductVersion" "1.11.3"
+VIAddVersionKey "ProductName" "Koma"
+VIAddVersionKey "FileDescription" "Koma for Windows Setup"
+VIAddVersionKey "LegalCopyright" "TotallyNoire"
+VIAddVersionKey "FileVersion" "1.11.3"
+!define MUI_WELCOMEPAGE_TITLE "Welcome to Koma"
+!define MUI_WELCOMEPAGE_TEXT "Setup will install Koma for your Windows account. Close Koma before installing.$\r$\n$\r$\nYour saved progress and sign-in will stay on this device."
+!define MUI_FINISHPAGE_RUN "$INSTDIR\Koma.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Open Koma"
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+
+Function .onInit
+  ; Let Koma close the player and stop its bundled servers before overwriting files.
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/WAITPID=" $1
+  ${IfNot} ${Errors}
+    System::Call 'kernel32::OpenProcess(i 0x100000, i 0, i r1) p.r2'
+    ${If} $2 != 0
+      System::Call 'kernel32::WaitForSingleObject(p r2, i 30000) i.r3'
+      System::Call 'kernel32::CloseHandle(p r2)'
+      ${If} $3 != 0
+        MessageBox MB_ICONSTOP "Close Koma and try the update again." /SD IDOK
+        Abort
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  ${IfNot} ${RunningX64}
+    MessageBox MB_ICONSTOP "Koma requires 64-bit Windows."
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Section
+  ReadRegStr $0 HKLM "${EDGEKEY}" "pv"
+  ReadRegStr $1 HKCU "${EDGEKEY}" "pv"
+  ${If} $0 == ""
+  ${AndIf} $1 == ""
+    InitPluginsDir
+    File /oname=$PLUGINSDIR\WebView2Setup.exe "target\WebView2Setup.exe"
+    ExecWait '"$PLUGINSDIR\WebView2Setup.exe" /silent /install' $2
+    ${If} $2 != 0
+      MessageBox MB_ICONSTOP "Microsoft WebView2 could not install. Check your connection and run Setup again." /SD IDOK
+      Abort
+    ${EndIf}
+  ${EndIf}
+  SetOutPath "$INSTDIR"
+  ; Versions through 1.11.3 used a differently named runtime folder.
+  RMDir /r "$INSTDIR\runtime\Servers - DONT TOUCH"
+  File /oname=Koma.exe "${APP_EXE}"
+  File "..\LICENSE"
+  SetOutPath "$INSTDIR\runtime"
+  File /oname=node.exe "${NODE_EXE}"
+  File "..\server.js"
+  File "..\package.json"
+  File "target\auth.json"
+  SetOutPath "$INSTDIR\runtime\public"
+  File /r "..\public\*"
+  SetOutPath "$INSTDIR\runtime\server"
+  File /x "*.test.js" "..\server\*.js"
+  SetOutPath "$INSTDIR\runtime\server\data"
+  File "..\runtime\build\app-site\server\data\audio.json"
+  File "..\runtime\build\app-site\server\data\dubindex.json"
+  SetOutPath "$INSTDIR\runtime\servers\anivault-scraper"
+  File "..\runtime\build\anivault\package.json"
+  SetOutPath "$INSTDIR\runtime\servers\anivault-scraper\dist"
+  File /r /x "*.map" /x "*.d.ts" /x ".env*" "..\runtime\build\anivault\dist\*"
+  SetOutPath "$INSTDIR\runtime\servers\anivault-scraper\node_modules"
+  File /r /x ".env*" /x ".bin" "..\runtime\build\anivault\node_modules\*"
+  SetOutPath "$INSTDIR\runtime\servers\allanime-api"
+  File "..\runtime\build\allanime\main.py"
+  SetOutPath "$INSTDIR\runtime\servers\allanime-api\py"
+  File /r /x "__pycache__" /x "pip" /x "Scripts" /x ".env*" "..\runtime\build\allanime\py\*"
+  SetOutPath "$INSTDIR"
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/EXTRACT" $1
+  IfErrors +2
+  Goto done
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\Koma Rust.lnk" "$INSTDIR\Koma.exe"
+  CreateShortcut "$DESKTOP\Koma Rust.lnk" "$INSTDIR\Koma.exe"
+  WriteRegStr HKCU "${REGKEY}" "DisplayName" "Koma (Rust)"
+  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "1.11.3"
+  WriteRegStr HKCU "${REGKEY}" "Publisher" "TotallyNoire"
+  WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\Koma.exe"
+  WriteRegStr HKCU "${REGKEY}" "InstallLocation" "$INSTDIR"
+  done:
+SectionEnd
+
+Section "Uninstall"
+  Delete "$INSTDIR\Koma.exe"
+  IfErrors 0 +3
+  MessageBox MB_ICONSTOP "Close Koma and run the uninstaller again." /SD IDOK
+  Abort
+  Delete "$SMPROGRAMS\Koma Rust.lnk"
+  Delete "$DESKTOP\Koma Rust.lnk"
+  DeleteRegKey HKCU "${REGKEY}"
+  Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\Uninstall.exe"
+  IfFileExists "$INSTDIR\runtime\server.js" 0 +2
+  RMDir /r "$INSTDIR\runtime"
+  RMDir "$INSTDIR"
+SectionEnd
