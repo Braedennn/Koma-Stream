@@ -341,7 +341,17 @@ async function franchiseOffset(media) {
  * stamp still proves which entry holds our part.
  */
 async function ourPart(media, want, count, candidates) {
-  const list = candidates || await anikotoCandidates(media.title.english || media.title.romaji || '').catch(() => []);
+  // Search every title variant: a special or movie is sometimes listed under
+  // the romaji name while the English name finds only the series. The
+  // per-variant batches are kept so the MAL scan still checks a full window
+  // of each variant's results.
+  const searchTitles = [...new Set([media.title.english, media.title.romaji, media.title.native].filter(Boolean))];
+  const batches = candidates
+    ? [candidates]
+    : await Promise.all(searchTitles.map(title => anikotoCandidates(title).catch(() => [])));
+  const seen = new Map();
+  for (const batch of batches) for (const c of batch) if (!seen.has(c.slug)) seen.set(c.slug, c);
+  const list = [...seen.values()];
 
   const pick = pickPart(list, want, count);
   if (pick?.animeId) {
@@ -355,7 +365,11 @@ async function ourPart(media, want, count, candidates) {
   }
 
   // The title says nothing useful. Ask the site which entry holds our part.
-  const hit = await findProven(list, media.idMal).catch(() => null);
+  let hit = null;
+  for (const batch of batches) {
+    hit = await findProven(batch, media.idMal).catch(() => null);
+    if (hit) break;
+  }
   return hit ? { slug: hit.slug, episodes: hit.episodes, proven: true } : null;
 }
 
@@ -406,7 +420,10 @@ async function ourTitles(media, siteEpisodes) {
  * twelve).
  */
 async function heavenPart(media, want, count) {
-  const candidates = await heavenSearch(searchTitle(media.title.english || media.title.romaji || '')).catch(() => []);
+  // Search every title variant, the same as Anikoto, and merge by id.
+  const searchTitles = [...new Set([media.title.english, media.title.romaji, media.title.native].filter(Boolean))];
+  const batches = await Promise.all(searchTitles.map(title => heavenSearch(searchTitle(title)).catch(() => [])));
+  const candidates = [...new Map(batches.flat().map(c => [c.id, c])).values()];
   if (!candidates.length) return null;
 
   const named = candidates
@@ -593,7 +610,7 @@ async function buildPlan(anilistId) {
     // The episode grid wants titles, but playback already has a verified mapping.
     let episodes = entry.episodes || [];
     let offset = 0;
-    const merged = oneOff && Number(media.episodes) === 1 && media.idMal && (own?.episodes?.length || 0) > 1;
+    const merged = oneOff && Number(media.episodes || 0) <= 1 && media.idMal && (own?.episodes?.length || 0) > 1;
     if (merged) {
       // A one-episode special or movie can sit inside a merged entry with the
       // main season. Its own MAL stamp says which source episode it is, and
