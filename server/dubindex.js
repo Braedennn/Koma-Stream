@@ -175,11 +175,19 @@ async function scan() {
   return { shows, ids: foundIds.size, names: foundNames.size, counts: foundCountIds.size };
 }
 
+let nextScanAt = 0; // a failed scan is not retried on every badge request
+
 /** Scan now if the index is missing or stale. Resolves when the scan is done. */
 export function ensureDubIndex() {
+  if (process.env.KOMA_OFFLINE === '1') return Promise.resolve(null);
   if (building) return building;
   building = ready
-    .then(() => (Date.now() - builtAt < TTL && catalog >= CATV ? null : scan()))
+    .then(() => {
+      if (builtAt && Date.now() - builtAt < TTL && catalog >= CATV) return null;
+      if (Date.now() < nextScanAt) return null;
+      nextScanAt = Date.now() + 10 * 60e3;
+      return scan();
+    })
     .then(r => {
       if (r) console.log(`dub index: ${r.shows} dubbed shows, ${r.ids} by id, ${r.names} by name, ${r.counts} counted`);
       return r;
@@ -214,6 +222,22 @@ export function hasDub(media) {
   const t = media.title || {};
   if (names.has(norm(t.romaji)) || names.has(norm(t.english))) return true;
   return false;
+}
+
+/** When the loaded index was built. */
+export function dubIndexAt() {
+  return builtAt;
+}
+
+/** Episode counts for one AniList id from the scan, or null. */
+export function countById(id) {
+  if (!builtAt || !id) return null;
+  return countIds.get(Number(id)) || null;
+}
+
+/** Has the index aged past its refresh window? */
+export function dubIndexStale() {
+  return Date.now() - builtAt >= TTL || catalog < CATV;
 }
 
 /** Episode counts from the scan, matched the way badges ask: AniList id

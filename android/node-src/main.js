@@ -46,6 +46,10 @@ try {
 // A new loopback key belongs to this process only.
 process.env.KOMA_ANIVAULT_KEY = process.env.ANIVAULT_API_KEY = randomBytes(32).toString('hex');
 process.env.ALLOWED_ORIGINS = 'http://127.0.0.1:' + site;
+// The packaged Android app carries a seed dub index and audio counts; there is
+// no catalogue server on the device, so those seeds are the answer and must
+// not expire into blank or stale-updated badges.
+process.env.KOMA_OFFLINE = '1';
 process.env.KOMA_DATA_DIR = join(root, '..', 'data');
 mkdirSync(process.env.KOMA_DATA_DIR, { recursive: true });
 

@@ -11,7 +11,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { gql } from './anilist.js';
-import { anilistIdOf, countsOf, ensureDubIndex, dubIndexReady, dubIndexSettled } from './dubindex.js';
+import { anilistIdOf, countById, countsOf, dubIndexAt, dubIndexReady, dubIndexSettled, dubIndexStale, ensureDubIndex } from './dubindex.js';
 
 const ALLANIME = process.env.KOMA_ALLANIME_URL || 'http://127.0.0.1:8000';
 const FILE = fileURLToPath(new URL('../.data/audio.json', import.meta.url));
@@ -31,6 +31,9 @@ const PACE_MS = 350;           // gap between upstream searches
 const GAP_MS = 250;            // gap between the title variants of one id
 const BREAK_AFTER = 4;         // consecutive upstream failures before pausing
 const PAUSE_MS = 10 * 60e3;    // how long the breaker stays open
+// The Android app has no catalogue server of its own: its bundled seed index
+// and cached counts are the answer, and must not expire into blank badges.
+const OFFLINE = process.env.KOMA_OFFLINE === '1';
 
 const cache = new Map(); // id -> { sub, dub } | { miss: true } | { soft: true }, plus .at/.tries
 let saveTimer;
@@ -70,7 +73,7 @@ const ready = load();
 ready.catch(() => {});
 // The dub catalogue scan is the fallback for every title the per-show search
 // can't pin down; warming it at boot means badges converge on first browse.
-ready.then(() => ensureDubIndex()).catch(() => {});
+if (!OFFLINE) ready.then(() => ensureDubIndex()).catch(() => {});
 
 function save() {
   clearTimeout(saveTimer);
@@ -250,6 +253,30 @@ function pump() {
   });
 }
 
+/** The freshest known counts for one id, or null.
+ *
+ *  A per-show answer is valid only for HIT_TTL, and the scanned dub index can
+ *  be newer than a cached answer (it is rebuilt daily). Previously the scan
+ *  was ignored whenever any cached entry existed and known entries never
+ *  expired, so a currently airing show kept its old episode counts for weeks. */
+function knownCount(id) {
+  const indexAt = dubIndexAt();
+  const cached = cache.get(id);
+  const usableCache = cached && !cached.miss && !cached.soft;
+  const fresh = usableCache && (OFFLINE || Date.now() - cached.at < HIT_TTL);
+  const indexed = countById(id);
+  if (fresh && (!indexed || OFFLINE || cached.at >= indexAt)) {
+    return { sub: cached.sub, dub: cached.dub, via: cached.via || 'cache' };
+  }
+  if (indexed && (indexed.sub || indexed.dub)) {
+    const entry = { sub: indexed.sub || 0, dub: indexed.dub || 0, via: 'index' };
+    cache.set(id, { ...entry, at: indexAt });
+    save();
+    return entry;
+  }
+  return null;
+}
+
 /** Known counts right now; still-unknown ids are queued and will appear on later polls. */
 export async function audioCounts(idsParam) {
   await ready;
@@ -257,24 +284,28 @@ export async function audioCounts(idsParam) {
   const out = {};
   const pending = [];
   // While the catalogue scan is still running, badge lookups would compete
-  // with it for the same upstream — and a throttled upstream answers both
+  // with it for the same upstream - and a throttled upstream answers both
   // with nothing. They wait for the index instead: it answers most of them
   // outright, and the few it does not cover are looked up afterwards.
-  const usable = dubIndexReady() || dubIndexSettled();
+  const usable = OFFLINE || dubIndexReady() || dubIndexSettled();
+  // A long-running app refreshes the index once it is older than a day, so
+  // currently airing counts keep moving even without a restart.
+  if (!OFFLINE && usable && dubIndexStale()) ensureDubIndex();
   for (const id of ids) {
-    const c = cache.get(id);
-    if (c && !c.miss && !c.soft) out[id] = { sub: c.sub, dub: c.dub, via: c.via || 'cache' };
+    const known = knownCount(id);
+    if (known) out[id] = known;
     else {
       pending.push(id);
       // A hard miss is remembered for a day; a soft one (the catalogue
       // answered with nothing) only for a minute, because it usually means
       // throttling rather than "this show has no dub".
+      const c = cache.get(id);
       const ttl = c?.soft ? SOFT_TTL : MISS_TTL;
       const fresh = c && Date.now() - c.at < ttl;
-      if (usable && !fresh && !queue.includes(id)) queue.push(id);
+      if (!OFFLINE && usable && !fresh && !queue.includes(id)) queue.push(id);
     }
   }
-  if (usable) pump();
+  if (!OFFLINE && usable) pump();
   return { counts: out, pending: pending.length };
 }
 
@@ -284,8 +315,8 @@ export function audioSnapshot(ids) {
   audioCounts(String(ids)).catch(() => {});
   const out = {};
   for (const id of ids) {
-    const c = cache.get(id);
-    if (c && !c.miss && !c.soft) out[id] = { sub: c.sub, dub: c.dub, via: c.via || 'cache' };
+    const known = knownCount(id);
+    if (known) out[id] = known;
   }
   return out;
 }
