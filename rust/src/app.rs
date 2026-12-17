@@ -435,6 +435,24 @@ fn Shell() -> Element {
 }
 
 #[cfg(windows)]
+fn tray_action(id: &str, handle: &dioxus::desktop::DesktopContext) {
+    match id {
+        "koma-open" => {
+            handle.set_visible(true);
+            handle.set_minimized(false);
+            handle.set_focus();
+        }
+        "koma-quit" => {
+            // Close the captured window directly: a hidden window must still
+            // exit the event loop instead of being hidden again.
+            handle.set_close_behavior(dioxus::desktop::WindowCloseBehaviour::WindowCloses);
+            handle.close();
+        }
+        _ => (),
+    }
+}
+
+#[cfg(windows)]
 fn use_tray(context: AppContext) {
     use dioxus::desktop::{self, WindowCloseBehaviour, trayicon::{Icon, TrayIconBuilder, menu::{Menu, MenuItem}}};
     let tray = use_hook(|| {
@@ -448,12 +466,13 @@ fn use_tray(context: AppContext) {
             .with_menu_on_left_click(false).build().ok()
     });
     let window = desktop::use_window();
-    let handle = window.clone();
-    desktop::use_tray_menu_event_handler(move |event| match event.id.as_ref() {
-        "koma-open" => { handle.set_visible(true); handle.set_minimized(false); handle.set_focus(); },
-        "koma-quit" => quit(),
-        _ => (),
-    });
+    // Dioxus installs muda's one-shot menu-event cell for the menubar receiver
+    // before its tray receiver runs, so tray menu clicks arrive as MudaMenuEvent
+    // rather than TrayMenuEvent. Listen to both so Show and Quit always work.
+    let menu_handle = window.clone();
+    desktop::use_muda_event_handler(move |event| tray_action(event.id.as_ref(), &menu_handle));
+    let tray_handle = window.clone();
+    desktop::use_tray_menu_event_handler(move |event| tray_action(event.id.as_ref(), &tray_handle));
     let hide = use_memo(move || context.state.read().saved.settings.close_to_tray);
     use_effect(move || {
         let enabled = hide() && tray.as_ref().is_some_and(|icon| icon.set_visible(true).is_ok());

@@ -22,6 +22,9 @@ pub fn watching(
         format!("Episode {episode} · {episode_title}")
     };
     let mut activity = json!({
+        // 3 = Watching, so Discord shows the rich card with the elapsed/total
+        // progress bar rather than a plain "Playing" line.
+        "type": 3,
         "details": details,
         "state": title,
         "largeImage": cover,
@@ -63,6 +66,7 @@ mod tests {
     #[test]
     fn playing_activity_anchors_timestamps_to_the_playhead() {
         let activity = watching("Some Show", 3, "The Title", "https://example.test/cover.jpg", false, false, 60.0, 120.0);
+        assert_eq!(activity["type"], 3);
         assert_eq!(activity["details"], "Episode 3 · The Title");
         assert_eq!(activity["state"], "Some Show");
         assert_eq!(activity["smallImage"], "play");

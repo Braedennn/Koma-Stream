@@ -226,12 +226,15 @@ export class DiscordRpc extends EventEmitter {
 }
 
 /** Shape an activity the way Discord expects, trimming every field to its limit. */
-export function buildActivity({ details, state, image, largeImage, largeText, smallImage, smallText, startTimestamp, endTimestamp, buttons }) {
+export function buildActivity({ type, details, state, image, largeImage, largeText, smallImage, smallText, startTimestamp, endTimestamp, buttons }) {
   const activity = {
     details: clip(details, 128),
     state: clip(state, 128),
     timestamps: {},
   };
+  // type 3 = Watching: Discord renders start/end timestamps as an
+  // elapsed/total progress bar, the same card layout as Spotify.
+  if (Number.isInteger(type)) activity.type = type;
   if (startTimestamp) activity.timestamps.start = Math.floor(startTimestamp / 1000);
   if (endTimestamp) activity.timestamps.end = Math.floor(endTimestamp / 1000);
   if (!Object.keys(activity.timestamps).length) delete activity.timestamps;
@@ -309,6 +312,7 @@ export function publicStatus() {
     connected: Boolean(state.client?.connected),
     status: state.client ? (state.client.connected ? 'connected' : state.status) : (enabled() ? 'starting' : 'off'),
     error: state.error,
+    activity: state.activity,
   };
 }
 

@@ -847,7 +847,7 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                                         button { r#type: "button", "data-audio": "dub", aria_pressed: effective_audio == "dub", disabled: !can_dub, title: if can_dub { "English dub" } else { "No English dub available" }, onclick: move |_| switch_audio(context, audio, "dub"), "DUB" if audio_dub_count > 0 { small { "{audio_dub_count}" } } }
                                     }
                                     if !subtitles.is_empty() {
-                                        button { class: "kp-ic", "data-act": "cc", aria_label: "Subtitles", aria_pressed: captions(), onclick: move |_| {
+                                        button { class: if captions() { "kp-ic on" } else { "kp-ic" }, "data-act": "cc", aria_label: "Subtitles", aria_pressed: captions(), onclick: move |_| {
                                             let enabled = !captions();
                                             captions.set(enabled);
                                             context.update_saved(|saved| saved.settings.captions = enabled);

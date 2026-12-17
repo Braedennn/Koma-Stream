@@ -6,6 +6,7 @@ test('rich presence trims text fields and keeps artwork URLs whole', () => {
   const long = 'x'.repeat(200);
   const cover = `https://cdn.example.test/${'a'.repeat(300)}.jpg`;
   const activity = buildActivity({
+    type: 3,
     details: long,
     state: 'Some Show',
     largeImage: cover,
@@ -16,6 +17,7 @@ test('rich presence trims text fields and keeps artwork URLs whole', () => {
     endTimestamp: 1_700_000_120_000,
     buttons: [{ label: 'Download Koma', url: 'https://www.totallynoire.xyz/koma' }],
   });
+  assert.equal(activity.type, 3);
   assert.equal(activity.details.length, 128);
   assert.equal(activity.assets.large_image, cover);
   assert.equal(activity.assets.large_text.length, 128);

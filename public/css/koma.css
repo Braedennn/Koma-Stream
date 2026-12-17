@@ -1358,8 +1358,8 @@ html.android:not(.tv) .settings-modal input, html.android:not(.tv) .settings-mod
 .kp-ic:hover { background: rgba(255, 255, 255, .14); }
 .kp-ic:active { transform: scale(.9); background: rgba(255, 255, 255, .2); }
 .kp-ic:disabled { opacity: .3; cursor: not-allowed; transform: none; background: none; }
-.kp-ic.on { color: var(--accent-2); }
-.kp-ic.on::after { content: ""; position: absolute; bottom: 5px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent-2); }
+.kp-ic.on, .kp-ic[aria-pressed="true"] { color: var(--accent-2); }
+.kp-ic.on::after, .kp-ic[aria-pressed="true"]::after { content: ""; position: absolute; bottom: 5px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent-2); }
 .kp-time { display: inline-flex; gap: 6px; margin: 0 8px; font-size: 12.5px; font-weight: 600; color: rgba(255, 255, 255, .88); font-variant-numeric: tabular-nums; }
 .kp-time .kp-dur { color: rgba(255, 255, 255, .5); }
 .kp-vol { display: flex; align-items: center; }
