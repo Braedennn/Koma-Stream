@@ -6,14 +6,14 @@ import java.util.HashMap;
 import java.util.Map;
 
 /** WebView adapter for the native Rust application. */
-final class KomaCore extends WebResourceResponse {
+public final class KomaCore extends WebResourceResponse {
   static { System.loadLibrary("koma_android"); }
 
-  static native boolean ready(int port);
-  static native KomaCore request(String url, int port, boolean tv);
-  static native String episodeIndex(String data);
-  static native String render(String data, boolean tv);
-  static native String remote(int code, boolean editing);
+  public static native boolean ready(int port);
+  public static native KomaCore request(String url, int port, boolean tv);
+  public static native String episodeIndex(String data);
+  public static native String render(String data, boolean tv);
+  public static native String remote(int code, boolean editing);
 
   private KomaCore(int status, String mime, byte[] body) {
     super(mime, mime.startsWith("image/") ? null : "UTF-8", status,

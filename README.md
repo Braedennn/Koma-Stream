@@ -40,26 +40,29 @@ service.
 | Android phone/tablet | `Koma-<version>-phone.apk` | [`android/`](android/README.md) |
 | Android TV | `Koma-<version>-tv.apk` | [`android/`](android/README.md) |
 
-The current release is **1.11.11**. All three apps check GitHub's latest release,
+The current release is **1.12.0**. All three apps check GitHub's latest release,
 verify the `sha256:` digest, and ask before installing.
 
 ## Architecture
 
 ```
-Windows                              Android phone / TV
-┌──────────────────────────┐         ┌──────────────────────────┐
-│ Rust shell (Dioxus)      │         │ MainActivity + WebView   │
-│  └─ WebView2             │         │  └─ Koma site            │
-│      └─ Koma site        │         │ Rust JNI core            │
-│ Node runtime             │         │ Node runtime             │
-│  ├─ Koma server          │         │  ├─ Koma server          │
-│  └─ AniVault             │         │  └─ AniVault             │
-└──────────────────────────┘         └──────────────────────────┘
+Windows                              Android phone                        Android TV
+Rust shell (Dioxus)                  MainActivity + native UI (Java)      MainActivity + WebView
+  WebView2                             RecyclerView screens                 Koma site
+  Koma site                            Media3 / ExoPlayer (HLS)
+Node runtime                           Koma API (loopback)
+  Koma server                          Node runtime + Rust JNI core
+  AniVault
 ```
 
-The site and local server are shared by every app. The Rust core provides the
-native window, remote-key routing, episode indexing, update verification and
-platform integration.
+
+The site, local server and Rust JNI core are shared by every app. The Android
+phone app renders its screens natively in Java against the same local Koma API
+(Media3/ExoPlayer for playback, RecyclerView lists, Coil-free bitmap cache) and
+keeps the web interface built in for account setup, OpenSubtitles and backup
+tools. The TV app keeps the web interface and remote-key routing. The Rust core
+provides the native window, episode indexing, update verification and platform
+integration.
 
 ## Repository layout
 
