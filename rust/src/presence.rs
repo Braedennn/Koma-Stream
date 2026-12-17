@@ -33,9 +33,9 @@ pub fn watching(
         "smallText": if dubbed { "Dubbed" } else { "Subbed" },
     });
     // Discord renders the progress bar itself from start/end timestamps, so
-    // the timestamps are anchored to the playhead whenever playback (re)starts
-    // or the viewer seeks.
-    if !paused && duration.is_finite() && duration > 0.0 && time.is_finite() && time >= 0.0 {
+    // the timestamps are anchored to the playhead whenever playback (re)starts,
+    // pauses or the viewer seeks. Keep the timeline visible while paused too.
+    if duration.is_finite() && duration > 0.0 && time.is_finite() && time >= 0.0 {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|elapsed| elapsed.as_millis() as f64)
@@ -77,11 +77,13 @@ mod tests {
     }
 
     #[test]
-    fn paused_activity_has_no_timestamps() {
+    fn paused_activity_keeps_the_timeline() {
         let activity = watching("Some Show", 1, "", "cover", true, true, 5.0, 100.0);
         assert_eq!(activity["details"], "Episode 1");
         assert_eq!(activity["smallImage"], "pause");
         assert_eq!(activity["smallText"], "Dubbed");
-        assert!(activity.get("startTimestamp").is_none());
+        let start = activity["startTimestamp"].as_f64().unwrap();
+        let end = activity["endTimestamp"].as_f64().unwrap();
+        assert!((end - start - 100_000.0).abs() < 1.0);
     }
 }

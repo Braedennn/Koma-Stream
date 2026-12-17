@@ -91,7 +91,7 @@ export function presenceSeek(t, dur) {
   watching.startedAt = Date.now() - t * 1000;
   watching.duration = dur;
   clearTimeout(seekTimer);
-  if (watching.paused) return; // paused shows no bar; it takes the anchor back up on resume
+  // The timeline stays visible while paused, so a paused seek re-anchors it too.
   seekTimer = setTimeout(() => setActivity(watchingActivity(watching)), 250);
 }
 
@@ -134,7 +134,7 @@ function watchingActivity({ title, episode, episodeTitle, type: audioType, cover
     smallImage: paused ? 'pause' : 'play',
     smallText: audioType === 'dub' ? 'Dubbed' : 'Subbed',
   };
-  if (!paused && startedAt && duration) {
+  if (startedAt && duration) {
     activity.startTimestamp = startedAt;
     activity.endTimestamp = startedAt + duration * 1000;
   }
