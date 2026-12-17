@@ -690,8 +690,11 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                                     }
                                 }
                                 if let Some(next_number) = next {
+                                    // The countdown lasts ten seconds, so the card appears
+                                    // near the very end; switching only when the episode has
+                                    // actually ended keeps autoplay from cutting the ending.
                                     let near_end = outro.map(|range| now >= range.start - 1.0 && now < range.end)
-                                        .unwrap_or(total > 60.0 && total - now < 22.0);
+                                        .unwrap_or(total > 60.0 && total - now < 10.0);
                                     if near_end && prefs.auto_next && !*next_cancelled.peek() && !*next_shown.peek() {
                                         next_shown.set(true);
                                         countdown.set(10);
@@ -702,7 +705,14 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                                                 countdown.set(left);
                                             }
                                             if *current_episode.peek() == current && !*next_cancelled.peek() && *next_shown.peek() {
-                                                change_episode(context, anime_id, current_episode, next_number, player);
+                                                let total = *duration.peek();
+                                                let now = *time.peek();
+                                                // Give the episode its ending: the real ended
+                                                // event advances, or the countdown does once
+                                                // the playhead is at the end.
+                                                if total <= 0.0 || total - now <= 1.5 {
+                                                    change_episode(context, anime_id, current_episode, next_number, player);
+                                                }
                                             }
                                         });
                                     } else if !near_end && *next_shown.peek() && !*next_cancelled.peek() {

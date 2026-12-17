@@ -1523,7 +1523,9 @@ export class Player {
     // Next-episode card. Ordinary episodes follow autoNext. A related season
     // or movie can instead offer a manual Yes, or count down under autoSeason.
     const behavior = this.nextBehavior();
-    const nearEnd = (behavior.offer || behavior.automatic) && !s.nextCancelled && s.hasNext && (s.outro ? t >= s.outro.start - 1 : dur - t < 22 && dur > 60);
+    // The countdown is ten seconds: show the card near the end, not 22s early,
+    // or autoplay would cut the ending off.
+    const nearEnd = (behavior.offer || behavior.automatic) && !s.nextCancelled && s.hasNext && (s.outro ? t >= s.outro.start - 1 : dur - t < 10 && dur > 60);
     if (nearEnd && !s.nextShown && (s.outro ? t < s.outro.end : true)) {
       s.nextShown = true;
       this.showNextCard();
@@ -1564,7 +1566,15 @@ export class Player {
       setRing();
       if (left <= 0) clearInterval(s.nextCountdown);
     }, 1000);
-    s.nextTimer = setTimeout(() => { clearInterval(s.nextCountdown); this.nextEpisode(); }, 10000);
+    s.nextTimer = setTimeout(() => {
+      clearInterval(s.nextCountdown);
+      const v = this.video;
+      // Never cut an episode short: the ended event advances when the video
+      // actually finishes; the timer only covers a stall at the very end.
+      if (!v || v.ended || !Number.isFinite(v.duration) || v.duration - v.currentTime <= 1.5) {
+        this.nextEpisode();
+      }
+    }, 10000);
   }
 
   /* ---------- settings menu ---------- */
