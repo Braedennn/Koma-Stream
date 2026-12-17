@@ -48,13 +48,13 @@ async function enrichAnimeHeaven(result: SiteIds, altTitle?: string | null): Pro
 // MIN_MATCH_SCORE). Tries `result.title` first, falls back to `altTitle`.
 async function enrichAnikoto(result: SiteIds, altTitle?: string | null): Promise<SiteIds> {
   if (result.siteIds.anikoto || result.title === 'Unknown') return result;
-  const slug = await findAnikotoSlug(result.title).catch(() => null);
+  const slug = await findAnikotoSlug(result.title, result.malId).catch(() => null);
   if (slug) {
     result.siteIds.anikoto = slug;
     return result;
   }
   if (altTitle && altTitle !== result.title) {
-    const altSlug = await findAnikotoSlug(altTitle).catch(() => null);
+    const altSlug = await findAnikotoSlug(altTitle, result.malId).catch(() => null);
     if (altSlug) result.siteIds.anikoto = altSlug;
   }
   return result;
@@ -125,7 +125,9 @@ async function getAnilistTitle(anilistId: number): Promise<{ title: string; altT
 
 // AniList ID → metadata + site-specific IDs
 export async function getSiteIds(anilistId: number): Promise<SiteIds | null> {
-  const cacheKey = `siteids:${anilistId}`;
+  // v2: earlier caches were built with a title-only Anikoto match that could
+  // map a special or movie to its parent TV series.
+  const cacheKey = `siteids:v2:${anilistId}`;
   const cached = cacheGet<SiteIds>(cacheKey);
   if (cached) {
     // Re-search sites that didn't have this anime at most every few hours, not on every

@@ -64,11 +64,18 @@ app.use((req, res, next) => {
 });
 
 // Rate limiting
+//
+// The media proxy is exempt. A player asks for one playlist and then one
+// request per segment, so counting the stream itself against an API limit
+// throttles playback: a few skipped episodes can exhaust the window, and the
+// next episode then gets a 429 before a single source is even tried. The
+// limit is for the scraping endpoints, where a client asks for new work.
 const limiter = rateLimit({
   windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000'),
-  max: parseInt(process.env.RATE_LIMIT_MAX || '60'),
+  max: parseInt(process.env.RATE_LIMIT_MAX || '300'),
   standardHeaders: true,
   legacyHeaders: false,
+  skip: req => req.originalUrl.startsWith('/api/proxy/'),
   message: { error: 'Too many requests, please slow down.' },
 });
 app.use('/api', limiter);

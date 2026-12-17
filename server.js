@@ -15,6 +15,7 @@ import { startPairing, pairingStatus, cancelPairing } from './server/pairing.js'
 import * as subtitles from './server/subtitles.js';
 import { requestMyAnimeList } from './server/myanimelist.js';
 import { browseManga, suggestManga, mangaDetails, mangaChapters, mangaChapter, mangaCover, mangaPage } from './server/manga.js';
+import { initPresence, setPresence, clearPresence, publicStatus, shutdownPresence } from './server/presence.js';
 import { spawn } from 'node:child_process';
 
 if (typeof fetch !== 'function') {
@@ -229,6 +230,29 @@ async function handle(req, res, { lan = false } = {}) {
     if (path === '/api/auth/config') {
       return send(req, res, 200, JSON.stringify(auth.publicConfig()), TYPES['.json'], { 'Cache-Control': 'no-store' });
     }
+    // Discord Rich Presence: the desktop app reports what is on screen; only
+    // this device can change it. JSON is required so a cross-origin form
+    // cannot rewrite the profile.
+    if (path.startsWith('/api/presence/')) {
+      if (!local) return send(req, res, 403, '{"error":"Discord Rich Presence is available only on this device."}', TYPES['.json']);
+      if (path === '/api/presence/status' && req.method === 'GET') {
+        return send(req, res, 200, JSON.stringify(publicStatus()), TYPES['.json'], { 'Cache-Control': 'no-store' });
+      }
+      if (path === '/api/presence/activity' && req.method === 'POST') {
+        if (String(req.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
+          return send(req, res, 415, '{"error":"Presence requests must be JSON."}', TYPES['.json']);
+        }
+        try {
+          const body = await readJson(req);
+          const cleared = body === null || (typeof body === 'object' && !Array.isArray(body) && !Object.keys(body).length);
+          const result = cleared ? clearPresence() : setPresence(body);
+          return send(req, res, 200, JSON.stringify(result), TYPES['.json'], { 'Cache-Control': 'no-store' });
+        } catch (err) {
+          return send(req, res, err.status || 400, JSON.stringify({ error: err.message }), TYPES['.json'], { 'Cache-Control': 'no-store' });
+        }
+      }
+      return send(req, res, 404, '{"error":"No such presence endpoint."}', TYPES['.json']);
+    }
     // Phone pairing has its own temporary server. These loopback routes only
     // create, inspect, or cancel its transaction. The TV finishes the exchange.
     if (path.startsWith('/api/auth/pair/')) {
@@ -436,6 +460,8 @@ if (LOOPBACK_ONLY) setLanHandler((req, res) => {
   });
 });
 
+process.on('exit', shutdownPresence);
+
 server.on('error', err => {
   if (err.code === 'EADDRINUSE') console.error(`Port ${PORT} is already in use. Close the other program or run with a different port, e.g. PORT=3001.`);
   else console.error(err);
@@ -447,6 +473,7 @@ server.listen(PORT, HOST, () => {
   const room = roomInfo();
   console.log(`Koma is running at ${url}  (press Ctrl+C to stop)`);
   console.log(`Watch together: sessions are reachable at http://${room.lan}:${PORT} (code beacon on UDP ${room.beacon})`);
+  initPresence(); // only connects when the desktop shell set KOMA_PRESENCE=1
   api.home().catch(() => {}); // warm the AniList cache so the first visit is instant
   ensureDubIndex(); // and the list of what has an English dub, for the browse filter
   // OPEN=1 opens the browser only once the server is ready.

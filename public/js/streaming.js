@@ -58,7 +58,12 @@ export function streamWatch({ anilistId, ep, type, dubLang = 'en', source = 'ani
     headers: { 'x-koma-deadline': String(wait) },
   }).then(async res => {
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(body.error || `The streaming server answered with status ${res.status}.`), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(body.error || `The streaming server answered with status ${res.status}.`), {
+      status: res.status,
+      // A rate limiter says how long it wants to be left alone. The watch
+      // page uses that number instead of guessing when it may try again.
+      retryAfter: Number(res.headers.get('retry-after')) || 0,
+    });
     return body;
   }).catch(err => {
     // The browser gave up before the server did. The reason is then unknown,

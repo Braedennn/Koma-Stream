@@ -108,13 +108,51 @@ function normalizeTitle(title: string): string {
   return title.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+function significantWords(s: string): string[] {
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+}
+
+// A candidate that differs from the query only by an OVA/special/movie/etc.
+// marker, or by an unrequested season/part/cour marker, is a different
+// release, not the main entry, even though it scores well on prefix/ratio
+// alone. Same rule as animeheaven.ts and desidub.ts.
+const TYPE_INDICATOR_WORDS = new Set([
+  'ova', 'ona', 'special', 'specials', 'movie', 'film', 'recap', 'picture', 'pv',
+  'season', 'part', 'cour', 'saga',
+]);
+
+function addsUnrequestedTypeIndicator(query: string, candidateTitle: string): boolean {
+  const queryWords = new Set(significantWords(query));
+  return significantWords(candidateTitle).some((w) => TYPE_INDICATOR_WORDS.has(w) && !queryWords.has(w));
+}
+
 function scoreTitle(query: string, title: string): number {
   const needle = normalizeTitle(query);
   const hay = normalizeTitle(title);
   if (!needle || !hay) return 0;
   if (hay === needle) return 100;
-  if (hay.startsWith(needle) || needle.startsWith(hay)) return 80;
-  if (hay.includes(needle) || needle.includes(hay)) return 60;
+
+  const ratio = Math.min(needle.length, hay.length) / Math.max(needle.length, hay.length);
+  const queryIsLonger = needle.length > hay.length;
+  const missingWords = queryIsLonger
+    ? significantWords(query).length - significantWords(title).length
+    : 0;
+  const candidateAddsSpinoffMarker = !queryIsLonger && addsUnrequestedTypeIndicator(query, title);
+
+  if (hay.startsWith(needle) || needle.startsWith(hay)) {
+    if (queryIsLonger && missingWords >= 2) return Math.floor(ratio * 30);
+    if (candidateAddsSpinoffMarker) return Math.floor(ratio * 30);
+    return ratio >= 0.6 ? 80 : Math.floor(ratio * 60);
+  }
+  if (hay.includes(needle) || needle.includes(hay)) {
+    if (queryIsLonger && missingWords >= 2) return Math.floor(ratio * 25);
+    if (candidateAddsSpinoffMarker) return Math.floor(ratio * 25);
+    return ratio >= 0.6 ? 60 : Math.floor(ratio * 45);
+  }
   let matches = 0;
   for (const ch of needle) if (hay.includes(ch)) matches++;
   return Math.floor((matches / Math.max(needle.length, 1)) * 40);
@@ -148,7 +186,9 @@ export async function searchAnikoto(query: string): Promise<AnikotoSearchResult[
   return results;
 }
 
-export async function findAnikotoSlug(title: string): Promise<string | null> {
+const MIN_ACCEPT_SCORE = 60;
+
+export async function findAnikotoSlug(title: string, malId?: number | null): Promise<string | null> {
   const noPossessive = title.replace(/[’']s\b/gi, '');
   const variants = Array.from(
     new Set(
@@ -191,8 +231,28 @@ export async function findAnikotoSlug(title: string): Promise<string | null> {
 
   const unique = Array.from(new Map(allResults.map((result) => [result.slug, result])).values());
   if (!unique.length) return null;
-  return unique.map((result) => ({ result, score: scoreTitle(title, result.title) })).sort((a, b) => b.score - a.score)[0]
-    .result.slug;
+  const ranked = unique
+    .map((result) => ({ result, score: scoreTitle(title, result.title) }))
+    .sort((a, b) => b.score - a.score);
+  // Anikoto stamps every episode with the MAL id of the part it belongs to,
+  // so a candidate whose episodes carry our MAL id is proof. This is what
+  // keeps a special or movie from resolving to its parent TV series: the
+  // parent's title is a prefix of the movie's, but its MAL id is not ours.
+  if (malId) {
+    let fallback: string | null = null;
+    for (const { result, score } of ranked.slice(0, 12)) {
+      const episodes = await fetchRawEpisodes(result.slug).catch(() => [] as RawEpisode[]);
+      const mals = episodes.map((e) => Number(e.dataMal) || 0).filter(Boolean);
+      if (mals.includes(Number(malId))) return result.slug;
+      // Episodes stamped with a different part are not this title, even if
+      // their name reads like it.
+      if (mals.length) continue;
+      if (!fallback && score >= MIN_ACCEPT_SCORE) fallback = result.slug;
+    }
+    return fallback;
+  }
+  const best = ranked[0];
+  return best.score >= MIN_ACCEPT_SCORE ? best.result.slug : null;
 }
 
 // ══════════════════════════════════════════════════════════════

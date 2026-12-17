@@ -517,6 +517,7 @@ export function episodeIndex(a, schedule, sourceEps = [], offset = 0) {
     }));
     if (rows) return JSON.parse(rows);
   }
+  const oneOff = ['MOVIE', 'SPECIAL', 'OVA', 'ONA'].includes(a.format);
   const named = new Map();
   (a.streamingEpisodes || []).forEach((e, i) => {
     const n = Number(e.title.match(/Episode\s+(\d+)/i)?.[1] ?? i + 1);
@@ -530,7 +531,7 @@ export function episodeIndex(a, schedule, sourceEps = [], offset = 0) {
     const v = stripNum(t).trim();
     return v && !/^episode\s*\d+$/i.test(v) && !/^untitled$/i.test(v) ? v : '';
   };
-  const src = new Map(sourceEps.filter(e => Number.isFinite(Number(e.num))).map(e => [Number(e.num), e]));
+  const src = new Map(sourceEps.filter(e => e.num !== null && e.num !== '' && Number.isFinite(Number(e.num))).map(e => [Number(e.num), e]));
   const dates = new Map(schedule.map(s => [s.episode, s.airingAt]));
   // AniList's streamingEpisodes and the local streaming source both sometimes
   // carry a whole franchise listing (every season merged) on one entry, which
@@ -544,11 +545,13 @@ export function episodeIndex(a, schedule, sourceEps = [], offset = 0) {
   // listing alone is not proof: the next cour shares it but not the extra count.
   const hasZero = (named.has(0) || src.has(0) || dates.has(0))
     && /\b(?:includes?|including)\s+(?:episode|ep\.?)\s*0\b/i.test(String(a.description || ''));
-  const declared = Math.max(0, (a.episodes || 0) - (hasZero ? 1 : 0));
+  // A standalone movie/special/OVA is one entry regardless of a missing
+  // episode count, and "includes episode 0" describes a TV season, not it.
+  const declared = Math.max(0, (a.episodes || 0) - (hasZero && !oneOff ? 1 : 0));
   const cap = Math.max(declared, a.nextAiringEpisode ? a.nextAiringEpisode.episode - 1 : 0);
   const highest = listsMax([[...named.keys()], [...src.keys()], [...dates.keys()]]);
   const total = Math.min(3000, Math.max(declared, cap ? Math.min(highest, cap) : highest,
-    a.nextAiringEpisode?.episode || 0, a.format === 'MOVIE' ? 1 : 0));
+    a.nextAiringEpisode?.episode || 0, oneOff ? 1 : 0));
   const aired = a.nextAiringEpisode ? a.nextAiringEpisode.episode - 1 : a.status === 'NOT_YET_RELEASED' ? 0 : Infinity;
   return Array.from({ length: total }, (_, i) => {
     const n = i + 1;

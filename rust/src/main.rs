@@ -123,7 +123,7 @@ fn start_servers() -> Vec<std::process::Child> {
     }
     if root.join("server.js").is_file() && !ready(4000) {
         let mut cmd = Command::new(&node);
-        cmd.current_dir(root).arg("server.js").env("KOMA_VERSION", env!("CARGO_PKG_VERSION"));
+        cmd.current_dir(root).arg("server.js").env("KOMA_VERSION", env!("CARGO_PKG_VERSION")).env("KOMA_PRESENCE", "1");
         #[cfg(windows)]
         if let Some(key) = &key {
             cmd.env("KOMA_ANIVAULT_KEY", key).env("KOMA_DESKTOP_BUNDLE", "1");

@@ -102,6 +102,8 @@ pub fn SettingsDialog() -> Element {
                         h3 { "App" }
                         if !cfg!(target_os = "android") { SettingsToggle { label: "Keep playing in the tray when the window closes", checked: settings.close_to_tray, on_change: move |checked| context.update_saved(|saved| saved.settings.close_to_tray = checked) } }
                         if !cfg!(target_os = "android") { p { class: "settings-note", "data-desktop-only": true, "The X hides the window instead of quitting — the stream keeps going, and the tray icon brings it back or quits properly." } }
+                        if !cfg!(target_os = "android") { SettingsToggle { label: "Discord Rich Presence", checked: settings.discord_presence, on_change: move |checked: bool| context.update_saved(|saved| saved.settings.discord_presence = checked) } }
+                        if !cfg!(target_os = "android") { p { class: "settings-note", "data-desktop-only": true, "Shows what you are watching on your Discord profile while Koma is open. Requires the Discord desktop app." } }
                         Diagnostics {}
                     }
                     if cfg!(windows) {

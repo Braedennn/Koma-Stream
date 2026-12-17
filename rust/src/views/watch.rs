@@ -193,6 +193,7 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
     let levels = use_signal(|| Vec::<u32>::new());
     let mut captions = use_signal(|| context.state.peek().saved.settings.captions);
     let mut last_saved = use_signal(|| 0.0_f64);
+    let mut presence_tick = use_signal(|| 0_u32);
     let mut selected_subtitle = use_signal(|| -2_i32);
     let mut extra_track=use_signal(||None::<SubtitleTrack>);
     let mut search_subtitles=use_signal(||false);
@@ -326,6 +327,52 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
         player.outro_jumped.set(false);
         let command = format!("window.komaRustMedia?.load({config});");
         document::eval(&command);
+    });
+
+    // Discord Rich Presence: say what is playing. Play/pause, episode or
+    // audio changes and seeks refresh it; the sidecar keeps the Discord
+    // connection and resends on reconnect.
+    use_effect(move || {
+        let _ = presence_tick();
+        let ready = active_stream.read().as_ref().is_some_and(|result| result.is_ok());
+        let playing_now = playing();
+        let kind = audio();
+        let ep_no = current_episode();
+        if !ready || ep_no == 0 {
+            return;
+        }
+        let _ = data_request.read(); // re-run when the title data arrives
+        let enabled = context.state.peek().saved.settings.discord_presence;
+        let api = context.api;
+        spawn(async move {
+            if !enabled {
+                crate::presence::clear(api).await;
+                return;
+            }
+            let loaded = data_request.peek().clone();
+            let Some(Ok(data)) = loaded else { return; };
+            let title = data.media.name().to_owned();
+            let cover = data.media.image().map(|url| api.absolute(url)).unwrap_or_default();
+            let ep_title = data
+                .episodes
+                .iter()
+                .find(|entry| entry.n == ep_no)
+                .map(|entry| entry.title.clone())
+                .unwrap_or_default();
+            let now = *time.peek();
+            let total = *duration.peek();
+            let activity = crate::presence::watching(
+                &title,
+                ep_no,
+                &ep_title,
+                &cover,
+                kind == "dub",
+                !playing_now,
+                now,
+                total,
+            );
+            crate::presence::push(api, activity).await;
+        });
     });
 
     let data_snapshot = data_request.read().clone();
@@ -541,6 +588,8 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                                     if let Some(media) = media_snapshot().await {
                                         if media.duration.is_finite() { duration.set(media.duration); }
                                     }
+                                    let tick = presence_tick.peek().wrapping_add(1);
+                                        presence_tick.set(tick);
                                     refresh_levels(levels);
                                 });
                             },
@@ -554,12 +603,16 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                             },
                             onplay: move |_| {
                                 playing.set(true);
+                                let tick = presence_tick.peek().wrapping_add(1);
+                                        presence_tick.set(tick);
                                 if !resolving && current == *current_episode.peek() {
                                     crate::resume::checkpoint(anime_id, current, *time.peek(), Some(false));
                                 }
                             },
                             onpause: move |_| {
                                 playing.set(false);
+                                let tick = presence_tick.peek().wrapping_add(1);
+                                        presence_tick.set(tick);
                                 if !resolving && current == *current_episode.peek() {
                                     crate::resume::checkpoint(anime_id, current, *time.peek(), Some(true));
                                 }
@@ -664,6 +717,8 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                                         if !resolving && current == *current_episode.peek() {
                                             time.set(media.current_time);
                                             crate::resume::checkpoint(anime_id, current, media.current_time, None);
+                                            let tick = presence_tick.peek().wrapping_add(1);
+                                        presence_tick.set(tick);
                                         }
                                     }
                                 });
@@ -1333,7 +1388,7 @@ pub(crate) fn episode_index(raw: &Value, media: &Media, schedule: &[Value], sour
                 .map(|next| next.episode)
                 .unwrap_or(0),
         )
-        .max(if media.format.as_deref() == Some("MOVIE") {
+        .max(if matches!(media.format.as_deref(), Some("MOVIE" | "SPECIAL" | "OVA" | "ONA")) {
             1
         } else {
             0

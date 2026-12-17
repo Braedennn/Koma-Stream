@@ -30,5 +30,8 @@ export function nextPart(a) {
     throw error;
   });
   upcoming.set(a.id, promise);
+  // A null answer is not cached forever: an index or a source can be the
+  // reason the special/movie looked unplayable, and the next visit tries again.
+  promise.then(part => { if (!part) upcoming.delete(a.id); }).catch(() => {});
   return promise;
 }

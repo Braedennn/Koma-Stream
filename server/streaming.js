@@ -69,11 +69,12 @@ const absoluteMedia = text => DIRECT
   ? text.replaceAll(`http://127.0.0.1:${BASE_PORT}`, DIRECT).replaceAll(`http://localhost:${BASE_PORT}`, DIRECT)
   : text;
 
-function sendJson(res, status, body) {
+function sendJson(res, status, body, extra = null) {
   const buf = Buffer.from(body);
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': buf.length, 'Cache-Control': 'no-store', ...(extra || {}) });
   res.end(buf);
 }
+const retryHeaders = r => r?.retryAfter ? { 'Retry-After': String(r.retryAfter) } : null;
 
 /** JSON API passthrough: /api/stream/<rest> -> AniVault /api/<rest>. */
 const watchCache = new Map(); // "path?search" -> { at, status, body } — watch resolves take seconds upstream
@@ -100,7 +101,9 @@ async function upstreamJson(rest, search, req, ms) {
   let body = rewrite(await r.text().catch(() => '{"error":"The streaming server sent an unreadable response."}'));
   let data = null;
   try { data = JSON.parse(body); } catch { /* leave null */ }
-  return { status: r.status, body, data };
+  // A 429 carries how long the limiter wants to be left alone; the watch
+  // page turns that into an automatic retry instead of a dead end.
+  return { status: r.status, body, data, retryAfter: Number(r.headers.get('retry-after')) || 0 };
 }
 
 /* ---------- which language is the stream in? ----------
@@ -403,16 +406,23 @@ async function heavenPart(media, want, count) {
   return same[0];
 }
 
+/** Formats that AniList gives one episode of their own (a film, a special). */
+const ONE_EPISODE_FORMATS = new Set(['MOVIE', 'SPECIAL', 'OVA', 'ONA']);
+export const oneEpisodeFormat = format => ONE_EPISODE_FORMATS.has(format);
+
 /** Does a proven Anikoto entry hold the whole AniList part from episode 1? */
 export function entryHoldsPart(media, entry) {
   if (!entry?.proven) return false;
   const episodes = entry.episodes || [];
-  const count = media?.episodes || 0;
-  if (!count || episodes.length === count) return true;
-  // AniList can split specials into one-episode entries while Anikoto keeps
-  // them together. The first episode's own MAL stamp proves where ours starts;
-  // a match later in a merged entry would need an offset instead.
-  return count === 1 && media?.format === 'SPECIAL' && episodes.length > count
+  const count = Number(media?.episodes) || 0;
+  // No declared length: a one-off title is only proven by a single-episode
+  // entry; a whole season keeps the previous proof-based acceptance.
+  if (!count) return !oneEpisodeFormat(media?.format) || episodes.length === 1;
+  if (episodes.length === count) return true;
+  // AniList can split specials/movies/OVAs into one-episode entries while
+  // Anikoto keeps them together. The first episode's own MAL stamp proves
+  // where ours starts; a match later in a merged entry would need an offset.
+  return count === 1 && oneEpisodeFormat(media?.format) && episodes.length > count
     && Number(episodes[0]?.mal) === Number(media?.idMal);
 }
 
@@ -522,12 +532,17 @@ async function buildPlan(anilistId) {
   const title = media.title.english || media.title.romaji || media.title.native || '';
   const want = parseTitle(title);
   const count = media.episodes || 0;
+  const oneOff = oneEpisodeFormat(media.format);
 
   // With no MAL id, AniVault's title-only answer is not proof: Special 2 can
   // otherwise be sent to episode 1 of the original series. A proven Special 1
   // prequel in an exactly-sized merged entry supplies the missing offset.
   const continuedSequel = !media.idMal && media.format === 'SPECIAL' && count === 1
     && Number(title.match(/\bspecial\s+(\d+)\b/i)?.[1] || 0) > 1;
+  // A MAL-less movie/special/OVA with a single logical episode is only
+  // trusted when the site entry actually holds one episode: a title-only
+  // match otherwise points at the parent TV series.
+  const titleOnly = !media.idMal && oneOff && count <= 1;
   const continued = await continuedSpecialPart(media);
   if (continued) return {
     ok: true,
@@ -543,7 +558,10 @@ async function buildPlan(anilistId) {
   // The entry is this part — or the site would not say — so play it as it is.
   // A MAL-less numbered sequel has no such proof and must never fall back to
   // AniVault's title-only guess when its continued-special lookup fails.
-  if (!continuedSequel && entry?.siteId && (!own || !own.mal || !media.idMal || own.mal === media.idMal)) {
+  const ownMals = own?.mals || (own?.mal ? [own.mal] : []);
+  const ownMatches = !own || !ownMals.length || !media.idMal || ownMals.includes(media.idMal);
+  const titleOnlyProof = !titleOnly || own?.episodes?.length === 1;
+  if (!continuedSequel && entry?.siteId && ownMatches && titleOnlyProof) {
     // The site could not be read to check the entry, or came back empty. That
     // is a weak answer: it is not kept, so the next attempt reads the site
     // again instead of living with it for half an hour.
@@ -551,9 +569,28 @@ async function buildPlan(anilistId) {
     // The site's own list often says nothing but "Episode 12" — the episode
     // database names them, and a grid of numbers is not a list of episodes.
     // The episode grid wants titles, but playback already has a verified mapping.
-    const episodes = entry.episodes || [];
-    const titles = ourTitles(media, episodes).catch(() => episodes);
-    return { ok: true, weak, options: [{ source: 'anikoto', siteId: entry.siteId, offset: 0 }], episodes, titles };
+    let episodes = entry.episodes || [];
+    let offset = 0;
+    const merged = oneOff && Number(media.episodes) === 1 && media.idMal && (own?.episodes?.length || 0) > 1;
+    if (merged) {
+      // A one-episode special or movie can sit inside a merged entry with the
+      // main season. Its own MAL stamp says which source episode it is, and
+      // playback asks for that number; episode 1 of the entry would be wrong.
+      const target = own.episodes.find(e => Number(e.mal) === Number(media.idMal));
+      if (!target || !Number.isFinite(Number(target.num))) {
+        // The entry holds a different part after all; fall through to the
+        // site-part search rather than playing episode 1 of the wrong part.
+        episodes = null;
+      } else {
+        offset = Math.max(0, Number(target.num) - 1);
+        const source = episodes.find(e => Number(e.num) === Number(target.num));
+        episodes = [{ num: 1, title: source?.title || target.title || '' }];
+      }
+    }
+    if (episodes) {
+      const titles = merged ? Promise.resolve(episodes) : ourTitles(media, episodes).catch(() => episodes);
+      return { ok: true, weak, options: [{ source: 'anikoto', siteId: entry.siteId, offset }], episodes, titles };
+    }
   }
 
   // The entry belongs to another part — or the streaming server has no entry
@@ -628,13 +665,15 @@ async function partEpisodes(anilistId, plan) {
   const listed = new Map();
   for (const e of media?.streamingEpisodes || []) {
     const n = Number(e.title.match(/Episode\s+(\d+)/i)?.[1]);
-    if (Number.isFinite(n)) listed.set(n, e);
+    // AniList sometimes folds a special into the TV's list as a duplicate
+    // "Episode 1"; the first (the real episode) wins.
+    if (Number.isFinite(n) && !listed.has(n)) listed.set(n, e);
   }
   const strip = t => String(t || '').replace(/^Episode\s+\d+\s*[-:–]\s*/i, '');
   // A title that says nothing ("Episode 12") does not count as a title.
   const said = t => { const v = strip(t || ''); return v && !generic(v) ? v : ''; };
   const source = new Map(((await plan.titles) || plan.episodes || []).map(e => [Number(e.num), e]));
-  const total = count || source.size;
+  const total = count || (oneEpisodeFormat(media?.format) ? 1 : source.size);
   const out = [];
   for (let n = 1; n <= total; n++) {
     const s = source.get(n);
@@ -990,7 +1029,7 @@ export async function proxyJson(req, res, rest, search) {
     if (hit && Date.now() - hit.at < WATCH_TTL) return sendJson(res, hit.status, hit.body);
     if (inflight.has(key)) {
       const r = await inflight.get(key).catch(() => null);
-      return r ? sendJson(res, r.status, r.body) : sendJson(res, 503, OFFLINE);
+      return r ? sendJson(res, r.status, r.body, retryHeaders(r)) : sendJson(res, 503, OFFLINE);
     }
   }
   const job = rest === '/watch' ? resolveWatch(search, req)
@@ -1027,7 +1066,7 @@ export async function proxyJson(req, res, rest, search) {
     }
     return sendJson(res, 503, OFFLINE);
   }
-  sendJson(res, r.status, r.body);
+  sendJson(res, r.status, r.body, retryHeaders(r));
 }
 
 /** Take one parameter out of a query, leaving the others exactly as they were. */

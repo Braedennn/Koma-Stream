@@ -39,10 +39,12 @@ const entities = t => String(t || '')
 
 const ROMAN = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 };
 
-/** A title taken apart into { series, season, part }. "… Cour 2" → part 2. */
+/** A title taken apart into { series, season, part, kind }. "… Cour 2" → part 2. */
 export function parseTitle(title) {
   let s = String(title || '').toLowerCase();
-  let season = null, part = null;
+  let season = null, part = null, kind = null;
+  const kindMatch = s.match(/\b(movie|film|ova|ona|specials?|recap)\b/);
+  if (kindMatch) kind = kindMatch[1] === 'specials' ? 'special' : kindMatch[1] === 'film' ? 'movie' : kindMatch[1];
   s = s.replace(/\b(\d+)(?:st|nd|rd|th)?\s*season\b/g, (_, n) => { season = Number(n); return ' '; });
   s = s.replace(/\bseason\s*(\d+)\b/g, (_, n) => { season = Number(n); return ' '; });
   s = s.replace(/\bpart\s*([ivx]+|\d+)\b/g, (_, n) => { part = /^\d+$/.test(n) ? Number(n) : (ROMAN[n] || null); return ' '; });
@@ -56,7 +58,7 @@ export function parseTitle(title) {
     season = v;
     return ' ';
   });
-  return { series: s.replace(/[^a-z0-9]+/g, ' ').trim(), season, part };
+  return { series: s.replace(/[^a-z0-9]+/g, ' ').trim(), season, part, kind };
 }
 
 /**
@@ -72,6 +74,8 @@ export function searchTitle(title) {
     .replace(/\bseason\s*\d+\b/gi, ' ')
     .replace(/\bpart\s*([ivx]+|\d+)\b/gi, ' ')
     .replace(/\bcour(?:t)?\s*\d+\b/gi, ' ')
+    .replace(/\b(?:movie|film|ova|ona|specials?|recap)\b/gi, ' ')
+    .replace(/[\(\[][^\)\]]*[\)\]]/g, ' ')
     .replace(/[\s\-–—:|]+$/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
@@ -115,6 +119,9 @@ export function sameSeries(a, b) {
  */
 export function samePart(want, cand) {
   if (!sameSeries(want.series, cand.series)) return false;
+  // A movie or special is not the main series even when its name starts with
+  // the series title, and the main series is not a movie or special.
+  if ((want.kind || null) !== (cand.kind || null)) return false;
   const ok = (a, b) => a === b || (a === null && b === 1) || (b === null && a === 1);
   return ok(want.season, cand.season) && ok(want.part, cand.part);
 }
@@ -173,7 +180,7 @@ export async function anikotoEpisodes(animeId, slug) {
   try { html = JSON.parse(json)?.result || ''; } catch { html = ''; }
   const out = [];
   for (const chunk of html.split('<li ').slice(1)) {
-    const num = Number(chunk.match(/data-num="([0-9.]+)"/)?.[1]);
+    const num = Number(chunk.match(/data-num="(-?[0-9.]+)"/)?.[1]);
     if (!Number.isFinite(num)) continue;
     out.push({
       num,
@@ -195,7 +202,8 @@ export async function anikotoEntry(slug) {
   if (!animeId) { cache.delete(url); return null; }
   const episodes = await anikotoEpisodes(animeId, slug);
   if (!episodes.length) return null;
-  return { slug, animeId, episodes, mal: episodes.find(e => e.mal)?.mal || 0 };
+  const mals = [...new Set(episodes.map(e => e.mal).filter(Boolean))];
+  return { slug, animeId, episodes, mal: mals[0] || 0, mals };
 }
 
 /**
@@ -207,7 +215,10 @@ export async function anikotoEntry(slug) {
  * site names its entries.
  */
 export async function anikotoCandidates(title) {
-  const terms = [...new Set([String(title || '').trim(), searchTitle(title)])].filter(Boolean);
+  // The base series name finds entries the full title does not — a site may
+  // list a special or movie under the series name with a suffix of its own.
+  const base = String(title || '').split(/\s*[:(|]\s*/)[0]?.trim() || '';
+  const terms = [...new Set([String(title || '').trim(), searchTitle(title), base])].filter(Boolean);
   const lists = await Promise.all(terms.map(t => anikotoSearch(t).catch(() => [])));
   const out = new Map();
   for (const list of lists) for (const c of list) if (!out.has(c.slug)) out.set(c.slug, c);

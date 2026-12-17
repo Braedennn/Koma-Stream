@@ -18,6 +18,20 @@ const router = Router();
 const SOURCES = ['animeheaven', 'anikoto', 'desidub'] as const;
 type Source = typeof SOURCES[number];
 
+/**
+ * The source episode that matches a requested number.
+ *
+ * Exact numbers win — specials are sometimes numbered 0 or as a decimal. A
+ * single-episode entry (a movie or a special) is its one episode whatever
+ * number the site gave it, so logical episode 1 plays it.
+ */
+function findEpisode(episodes: any[], epNum: number) {
+  const exact = episodes.find((e: any) => Number(e.num) === epNum);
+  if (exact) return exact;
+  if (epNum === 1 && episodes.length === 1) return episodes[0];
+  return episodes.find((e: any) => Math.round(Number(e.num)) === epNum) || null;
+}
+
 function publicBase(req: Request): string {
   const proto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0] || req.protocol;
   return `${proto}://${req.get('host')}`;
@@ -218,8 +232,8 @@ router.get('/servers', async (req: Request, res: Response) => {
   const { anilistId, malId, ep, type = 'sub', source = 'anikoto', heavenId, anikotoId, desidubId } = req.query;
   if (!ep) return res.status(400).json({ error: 'Missing ?ep=' });
   if (!anilistId && !malId && !(source === 'animeheaven' && heavenId)) return res.status(400).json({ error: 'Provide ?anilistId= or ?malId=, or ?heavenId= for AnimeHeaven' });
-  const epNum = parseInt(ep as string);
-  if (isNaN(epNum)) return res.status(400).json({ error: '?ep must be a number' });
+  const epNum = Number(String(ep));
+  if (!Number.isFinite(epNum)) return res.status(400).json({ error: '?ep must be a number' });
   if (!SOURCES.includes(source as Source)) return res.status(400).json({ error: `source must be: ${SOURCES.join(', ')}` });
 
   try {
@@ -234,7 +248,7 @@ router.get('/servers', async (req: Request, res: Response) => {
       desidubId: desidubId ? String(desidubId) : undefined,
     });
     if (epResult.error) return res.status(404).json({ error: epResult.error });
-    const episode = epResult.episodes.find((e: any) => Math.round(e.num) === epNum);
+    const episode = findEpisode(epResult.episodes, epNum);
     if (!episode) return res.status(404).json({ error: `Episode ${epNum} not found` });
 
     let allServers: any[] = [];
@@ -266,8 +280,8 @@ async function watchHandler(req: Request, res: Response) {
   const desidubOverride = req.query.desidubId as string | undefined;
 
   if (!SOURCES.includes(source as Source)) return res.status(400).json({ error: `source must be: ${SOURCES.join(', ')}` });
-  const epNum = parseInt(ep);
-  if (isNaN(epNum)) return res.status(400).json({ error: 'ep must be a number' });
+  const epNum = Number(ep);
+  if (!Number.isFinite(epNum)) return res.status(400).json({ error: 'ep must be a number' });
   if (!['sub', 'dub', 'raw'].includes(type)) return res.status(400).json({ error: 'type must be: sub, dub, raw' });
 
   const directHeavenId = source === 'animeheaven' && !id.startsWith('mal-') && !/^\d+$/.test(id);
@@ -287,7 +301,7 @@ async function watchHandler(req: Request, res: Response) {
     });
     if (epResult.error) return res.status(404).json({ error: epResult.error });
 
-    const episode = epResult.episodes.find((e: any) => Math.round(e.num) === epNum);
+    const episode = findEpisode(epResult.episodes, epNum);
     if (!episode) return res.status(404).json({ error: `Episode ${epNum} not found` });
 
     let allServers: any[] = [];

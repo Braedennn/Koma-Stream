@@ -36,6 +36,19 @@ test('a proven exact-length entry remains valid', () => {
   assert.equal(entryHoldsPart(special, { proven: true, episodes: [{ num: 1, mal: 51535 }] }), true);
 });
 
+test('a one-episode movie or OVA starts a merged entry with the same MAL id', () => {
+  for (const format of ['MOVIE', 'OVA', 'ONA']) {
+    const media = { idMal: 51535, format, episodes: 1 };
+    assert.equal(entryHoldsPart(media, mergedSpecial), true, format);
+  }
+});
+
+test('a one-off title with no declared count needs a single-episode entry', () => {
+  const movie = { idMal: null, format: 'MOVIE', episodes: null };
+  assert.equal(entryHoldsPart(movie, mergedSpecial), false);
+  assert.equal(entryHoldsPart(movie, { proven: true, episodes: [{ num: 1, mal: 0 }] }), true);
+});
+
 const special2 = {
   idMal: null,
   format: 'SPECIAL',

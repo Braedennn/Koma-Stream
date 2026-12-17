@@ -206,8 +206,10 @@ export async function watch(root, { params: [id], query, alive }) {
   const idx = () => list.indexOf(ep);
   const prevEp = () => list[idx() - 1] || null;
   const nextEp = () => { const n = list[idx() + 1]; return n && !n.later ? n : null; };
+  const oneOff = ['MOVIE', 'SPECIAL', 'OVA', 'ONA'].includes(a.format);
   const atSeasonEnd = () => !nextEp() && !a.nextAiringEpisode
-    && (a.status === 'FINISHED' || Boolean(a.episodes && ep?.n >= a.episodes));
+    && (a.status === 'FINISHED' || Boolean(a.episodes && ep?.n >= a.episodes)
+      || (oneOff && idx() === list.length - 1));
   let related = null;
   let relatedFor = 0;
   let relatedRequest = 0;
@@ -227,7 +229,11 @@ export async function watch(root, { params: [id], query, alive }) {
         player.state.nextShown = true;
         player.showNextCard();
       }
-    }).catch(() => {});
+    }).catch(() => {
+      // A temporary lookup failure must not disable the sequel offer for the
+      // rest of the watch session.
+      if (relatedRequest === request) relatedFor = 0;
+    });
   }
   // Ordinary Next stays inside the part. Only its actual final episode may
   // continue into the immediate prequel/sequel relation, including a movie.
@@ -285,12 +291,18 @@ export async function watch(root, { params: [id], query, alive }) {
     nextLabel: () => {
       const target = nextTarget();
       if (!target) return '';
-      if (target.media) return `${name(target.media)} · ${target.media.format === 'MOVIE' ? 'Movie' : `Episode ${target.episode.n}`}`;
+      if (target.media) {
+        const f = target.media.format;
+        const tag = f === 'MOVIE' ? 'Movie' : f === 'SPECIAL' ? 'Special' : f === 'OVA' ? 'OVA' : f === 'ONA' ? 'ONA' : `Episode ${target.episode.n}`;
+        return `${name(target.media)} · ${tag}`;
+      }
       return `E${target.n}${target.title ? ` · ${target.title}` : ''}`;
     },
     nextKicker: () => {
       const target = nextTarget();
-      return target?.media ? `Next ${target.media.format === 'MOVIE' ? 'movie' : 'season'}` : 'Up next';
+      if (!target?.media) return 'Up next';
+      const f = target.media.format;
+      return `Next ${f === 'MOVIE' ? 'movie' : f === 'SPECIAL' ? 'special' : f === 'OVA' ? 'OVA' : f === 'ONA' ? 'ONA' : 'season'}`;
     },
     nextBehavior: () => {
       const target = nextTarget();
@@ -464,7 +476,23 @@ export async function watch(root, { params: [id], query, alive }) {
       return;
     }
 
+    // 429 is a rate limit, not a missing episode. It is temporary by
+    // definition: wait as long as the server asks (within reason) and retry,
+    // instead of making the viewer press Try again while the window runs out.
+    if (!r && lastErr?.status === 429 && (opts.busyTries || 0) < 3) {
+      const wait = Math.max(2, Math.min(20, lastErr.retryAfter || 10));
+      p.showMessage('The streaming server is busy.', `It asked to wait ${wait} seconds. The episode will start on its own after that.`);
+      $('[data-retry]', p.el.error).hidden = true;
+      p.spinner(true);
+      setTimeout(() => { if (seq === loadSeq && alive()) loadStream({ ...opts, keepAt, busyTries: (opts.busyTries || 0) + 1 }); }, wait * 1000);
+      return;
+    }
+
     if (!r) {
+      // The episode did not load, so the player is no longer mid-transition:
+      // Next and Previous must stay usable instead of being locked by the
+      // transition that never arrived.
+      p.state.advancing = false;
       // "Not found" from every source usually means the source sites could not
       // be reached from this network - so the diagnosis is named, rather than
       // leaving the viewer to guess.
@@ -481,6 +509,7 @@ export async function watch(root, { params: [id], query, alive }) {
         showNote(`<div class="embed-wrap"><iframe src="${esc(r.embedUrl)}" title="${esc(name(a))} — external player" allow="autoplay; fullscreen; encrypted-media" referrerpolicy="no-referrer" allowfullscreen sandbox="allow-scripts allow-same-origin allow-presentation"></iframe></div>`);
         return;
       }
+      p.state.advancing = false;
       p.showMessage('Couldn’t get a stream', 'The source site didn’t return a playable file.');
       return;
     }
@@ -567,7 +596,7 @@ export async function watch(root, { params: [id], query, alive }) {
 
     showInContinue(a.id);
     setEpisodeContext({ anilistId: a.id, type: () => type, dubLang: () => dubLang, source: () => source });
-    setTitle(`${name(a)} · ${a.format === 'MOVIE' ? 'Movie' : `Episode ${ep.n}`}`);
+    setTitle(`${name(a)} · ${a.format === 'MOVIE' ? 'Movie' : a.format === 'SPECIAL' ? 'Special' : `Episode ${ep.n}`}`);
     paintTitle();
     syncUrl();
     updateUI();
@@ -577,7 +606,7 @@ export async function watch(root, { params: [id], query, alive }) {
     prepareRelated();
     renderPlayerArea();
     publish();
-    toast(`Continuing with ${name(a)}${a.format === 'MOVIE' ? ' · Movie' : ` · Episode ${ep.n}`}`);
+    toast(`Continuing with ${name(a)}${a.format === 'MOVIE' ? ' · Movie' : a.format === 'SPECIAL' ? ' · Special' : ` · Episode ${ep.n}`}`);
   }
 
   function gotoEpisode(n) {
@@ -680,7 +709,8 @@ export async function watch(root, { params: [id], query, alive }) {
     const next = nextTarget();
     const nextBtn = $('[data-nav="next"]', root);
     nextBtn.hidden = !next;
-    nextBtn.innerHTML = `${next?.media ? `Next ${next.media.format === 'MOVIE' ? 'movie' : 'season'}` : 'Next episode'}${icon('next')}`;
+    const nextF = next?.media?.format;
+    nextBtn.innerHTML = `${next?.media ? `Next ${nextF === 'MOVIE' ? 'movie' : nextF === 'SPECIAL' ? 'special' : nextF === 'OVA' ? 'OVA' : nextF === 'ONA' ? 'ONA' : 'season'}` : 'Next episode'}${icon('next')}`;
     if (player) {
       player.state.hasNext = Boolean(next);
       player.el.nextBtn.disabled = !next;

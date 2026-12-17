@@ -726,6 +726,16 @@ export class Player {
     if (!data.fatal || !this.hls) return;
     const s = this.state;
     s.fatal = (s.fatal || 0) + 1;
+    // A rate limit is not a dead stream. The same segments work once the
+    // window passes, so wait longer than the ordinary blip ladder and resume
+    // where the player stopped instead of spending a fresh link.
+    if (data.type === Hls.ErrorTypes.NETWORK_ERROR && data.response?.code === 429 && s.fatal <= 6) {
+      const stalled = this.hls;
+      const delay = Math.min(30000, 4000 * s.fatal);
+      this.toastState('Server is busy — waiting a moment');
+      setTimeout(() => { try { if (this.hls === stalled) stalled.startLoad(); } catch { /* replaced */ } }, delay);
+      return;
+    }
     // Escalating ladder: give hls.js room to ride out upstream blips first,
     // then recover the engine, then re-resolve a fresh signed URL, and
     // only then surface the error to the viewer.

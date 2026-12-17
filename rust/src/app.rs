@@ -372,6 +372,50 @@ fn Shell() -> Element {
             "const h=document.documentElement;h.dataset.theme={theme:?};h.classList.toggle('no-motion',{reduce_motion});"
         ));
     });
+    // Discord Rich Presence for the rest of the app. The watch view reports the
+    // episode it is playing; every other route reports where the viewer is.
+    let mut last_presence = use_signal(|| String::new());
+    use_effect(move || {
+        let route = context.state.read().route.clone();
+        let enabled = context.state.read().saved.settings.discord_presence;
+        let key = if !enabled {
+            "off"
+        } else {
+            match &route {
+                Route::Watch { .. } => "watch",
+                Route::Reader(_) | Route::Manga | Route::MangaDetail(_) => "manga",
+                Route::Browse(_) => "browse",
+                Route::Anime(_) | Route::AnimeTab(_, _) => "anime",
+                Route::Schedule => "schedule",
+                Route::Library => "library",
+                Route::Stats => "stats",
+                Route::Home => "home",
+            }
+        };
+        if last_presence.peek().as_str() == key {
+            return;
+        }
+        last_presence.set(key.to_owned());
+        let api = context.api;
+        let label = match key {
+            "off" => "",
+            "watch" => return,
+            "manga" => "Reading manga",
+            "browse" => "Browsing anime",
+            "anime" => "Viewing an anime",
+            "schedule" => "Checking the schedule",
+            "library" => "In their library",
+            "stats" => "Viewing stats",
+            _ => "Browsing anime",
+        };
+        spawn(async move {
+            if key == "off" {
+                crate::presence::clear(api).await;
+            } else {
+                crate::presence::push(api, crate::presence::browsing(label)).await;
+            }
+        });
+    });
     rsx! {
         div { class: "rust-app",
             a { class: "skip", href: "#app", "Skip to content" }

@@ -89,6 +89,10 @@ fn default_listed() -> bool {
     true
 }
 
+fn default_true() -> bool {
+    true
+}
+
 impl LibraryEntry {
     pub fn listed() -> Self {
         Self {
@@ -181,6 +185,8 @@ pub struct Settings {
     pub autoplay: bool,
     pub previews: bool,
     pub close_to_tray: bool,
+    #[serde(default = "default_true")]
+    pub discord_presence: bool,
     pub air_notifications: bool,
     pub volume: f64,
     pub muted: bool,
@@ -208,6 +214,7 @@ impl Default for Settings {
             autoplay: true,
             previews: true,
             close_to_tray: true,
+            discord_presence: true,
             air_notifications: false,
             volume: 1.0,
             muted: false,

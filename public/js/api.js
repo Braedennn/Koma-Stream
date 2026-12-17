@@ -106,7 +106,10 @@ export function watchOrder(a) {
     for (let hop = 0; hop < 10; hop++) {
       const edges = (m.relations?.edges || []).filter(x => x.relationType === rel && x.node?.type === 'ANIME' && !seen.has(x.node.id));
       if (!edges.length) break;
-      const e = edges.find(x => SEASON_FORMATS.includes(x.node.format)) || edges[0]; // a real season beats a recap movie when both follow
+      // A released sequel beats an announced one; a real season beats a recap movie when both follow.
+      const e = [...edges].sort((a, b) =>
+        Number(b.node.status !== 'NOT_YET_RELEASED') - Number(a.node.status !== 'NOT_YET_RELEASED')
+        || Number(SEASON_FORMATS.includes(b.node.format)) - Number(SEASON_FORMATS.includes(a.node.format)))[0];
       seen.add(e.node.id);
       m = await api(`/anime/${e.node.id}`).catch(() => null);
       if (!m) break;

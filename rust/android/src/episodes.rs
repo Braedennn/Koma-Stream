@@ -69,7 +69,10 @@ pub fn index(data: &Value) -> Option<Value> {
         .as_str()
         .unwrap_or_default()
         .to_ascii_lowercase();
-    let includes_zero = numbers.clone().any(|n| *n == 0)
+    let format = show["format"].as_str().unwrap_or_default();
+    let one_off = matches!(format, "MOVIE" | "SPECIAL" | "OVA" | "ONA");
+    let includes_zero = !one_off
+        && numbers.clone().any(|n| *n == 0)
         && description
             .split_whitespace()
             .collect::<Vec<_>>()
@@ -85,11 +88,11 @@ pub fn index(data: &Value) -> Option<Value> {
     let next = number(&show["nextAiringEpisode"]["episode"]);
     let cap = declared.max(next.unwrap_or_default().saturating_sub(1));
     let highest = numbers.copied().max().unwrap_or_default();
-    let movie = show["format"] == "MOVIE";
+    let movie = format == "MOVIE";
     let total = declared
         .max(if cap > 0 { highest.min(cap) } else { highest })
         .max(next.unwrap_or_default())
-        .max(movie as u32)
+        .max(one_off as u32)
         .min(3000);
     let aired =
         next.map(|n| n.saturating_sub(1))
