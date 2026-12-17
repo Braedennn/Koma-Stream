@@ -18,7 +18,6 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.SeekBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -98,7 +97,7 @@ public final class WatchScreen implements PhoneApp.Screen {
   private PlayerView playerView;
   private ImageView playIcon, bigPlayIcon;
   private ProgressBar spinner;
-  private SeekBar seekBar;
+  private SeekTimeline seekBar;
   private TextView timeView, errorView, playerTitle, playerSub;
   private LinearLayout centerPlay, errorBox, skipChip;
   private TextView skipLabel;
@@ -310,25 +309,21 @@ public final class WatchScreen implements PhoneApp.Screen {
     controlsBox.setBackgroundColor(Color.BLACK);
     controlsBox.setPadding(Theme.dp(c, 8), Theme.dp(c, 2), Theme.dp(c, 8), Theme.dp(c, 8));
 
-    seekBar = new SeekBar(c);
-    seekBar.setMax(1000);
-    seekBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Theme.TEXT));
-    seekBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x44F8F8F8));
-    seekBar.setThumbTintList(android.content.res.ColorStateList.valueOf(Theme.TEXT));
+    seekBar = new SeekTimeline(c);
     seekBar.setPadding(0, 0, 0, 0);
-    controlsBox.addView(seekBar, new LinearLayout.LayoutParams(-1, Theme.dp(c, 30)));
-    seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-      @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
-        if (fromUser && player != null && player.getDuration() > 0) {
+    controlsBox.addView(seekBar, new LinearLayout.LayoutParams(-1, Theme.dp(c, 24)));
+    seekBar.setListener(new SeekTimeline.Listener() {
+      @Override public void onSeekStart() { seeking = true; }
+      @Override public void onSeek(float fraction) {
+        if (player != null && player.getDuration() > 0) {
           long dur = player.getDuration();
-          timeView.setText(fmt(progress * dur / 1000) + "  " + fmt(dur));
+          timeView.setText(fmt(Math.round(fraction * dur / 1000)) + "  " + fmt(dur / 1000));
         }
       }
-      @Override public void onStartTrackingTouch(SeekBar sb) { seeking = true; }
-      @Override public void onStopTrackingTouch(SeekBar sb) {
+      @Override public void onSeekEnd(float fraction) {
         seeking = false;
         if (player != null && player.getDuration() > 0) {
-          player.seekTo(sb.getProgress() * player.getDuration() / 1000);
+          player.seekTo(Math.round(fraction * player.getDuration()));
           introSkipped = false; outroSkipped = false;
         }
       }
@@ -1091,7 +1086,7 @@ public final class WatchScreen implements PhoneApp.Screen {
       long pos = Math.max(0, player.getCurrentPosition());
       if (dur > 0) {
         if (!seeking) {
-          seekBar.setProgress((int) Math.min(1000, Math.round(pos * 1000.0 / dur)));
+          seekBar.setFraction((float) (pos / (double) dur));
           timeView.setText(fmt(pos / 1000) + "  " + fmt(dur / 1000));
         }
         // Mark watched near the end.
@@ -1225,7 +1220,9 @@ public final class WatchScreen implements PhoneApp.Screen {
     SubtitleView sv = playerView.getSubtitleView();
     if (sv != null) sv.setBottomPaddingFraction(fullscreen ? 0.24f : (app.store.ccTop() ? 0.82f : 0.07f));
     if (fullscreen) {
-      app.activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+      // Fullscreen video is always sideways: force landscape even when the
+      // phone's auto-rotate lock is on.
+      app.activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
       page.setVisibility(View.GONE);
       fsHolder.setVisibility(View.VISIBLE);
       ViewGroup parent = (ViewGroup) videoBlock.getParent();
@@ -1239,8 +1236,7 @@ public final class WatchScreen implements PhoneApp.Screen {
       videoBlock.addView(videoFrame, new LinearLayout.LayoutParams(-1, -1));
       videoFrame.addView(controlsBox, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
       controlsBox.setBackground(Theme.gradient(new int[]{0x00000000, 0xC9000000}, 0, c));
-      int pad = Math.max(app.bottomInset, Theme.dp(c, 6));
-      controlsBox.setPadding(Theme.dp(c, 14), Theme.dp(c, 22), Theme.dp(c, 14), pad);
+      controlsBox.setPadding(Theme.dp(c, 14), Theme.dp(c, 22), Theme.dp(c, 14), Theme.dp(c, 8));
       fsHolder.addView(videoBlock, new FrameLayout.LayoutParams(-1, -1));
       playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
       setControlsVisible(true);
@@ -1259,11 +1255,34 @@ public final class WatchScreen implements PhoneApp.Screen {
       videoBlock.addView(playerHeader, new LinearLayout.LayoutParams(-1, -2));
       videoFrame.setLayoutParams(new LinearLayout.LayoutParams(-1, videoHeightPx));
       videoBlock.addView(videoFrame);
+      controlsBox.animate().cancel();
+      controlsBox.setAlpha(1f);
+      controlsBox.setVisibility(View.VISIBLE);
       controlsBox.setBackgroundColor(Color.BLACK);
       controlsBox.setPadding(Theme.dp(c, 8), Theme.dp(c, 2), Theme.dp(c, 8), Theme.dp(c, 8));
       videoBlock.addView(controlsBox);
       column.removeView(videoBlock);
       column.addView(videoBlock, 2, blockLayoutParams(c));
+      // After leaving landscape, size the inline player to the portrait width again.
+      if (videoFrame != null) {
+        videoFrame.post(this::updateInlineVideoSize);
+        videoFrame.postDelayed(this::updateInlineVideoSize, 320);
+      }
+    }
+  }
+
+  private void updateInlineVideoSize() {
+    if (app.isFullscreen() || videoFrame == null) return;
+    int width = app.activity.getResources().getDisplayMetrics().widthPixels;
+    if (width <= 0) return;
+    int height = Math.round(width * 9f / 16f);
+    videoHeightPx = height;
+    ViewGroup.LayoutParams lp = videoFrame.getLayoutParams();
+    if (lp instanceof LinearLayout.LayoutParams) {
+      lp.height = height;
+      videoFrame.setLayoutParams(lp);
+    } else {
+      videoFrame.setLayoutParams(new LinearLayout.LayoutParams(-1, height));
     }
   }
 

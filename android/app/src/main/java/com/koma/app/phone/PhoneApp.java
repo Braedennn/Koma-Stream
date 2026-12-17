@@ -667,7 +667,7 @@ public final class PhoneApp {
   public final class OverlayBridge {
     private String versionName() {
       try { return activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName; }
-      catch (Exception e) { return "1.12.0"; }
+      catch (Exception e) { return "1.12.1"; }
     }
 
     @android.webkit.JavascriptInterface public String version() { return versionName(); }
