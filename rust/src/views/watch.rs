@@ -1221,6 +1221,21 @@ fn skip_range(data: &Value, key: &str) -> Option<SkipRange> {
     (start.is_finite() && end.is_finite() && end > start).then_some(SkipRange { start, end })
 }
 
+fn is_thumbnail_track(url: &str, label: &str, kind: &str) -> bool {
+    let kind = kind.to_ascii_lowercase();
+    if !kind.is_empty() && !kind.contains("subtitle") && !kind.contains("caption") {
+        return true;
+    }
+    let url = url.to_ascii_lowercase();
+    let label = label.to_ascii_lowercase();
+    url.contains("/preview/")
+        || url.contains("thumbnails.vtt")
+        || url.contains("thumbnail.vtt")
+        || url.contains("sprite_")
+        || label.contains("thumbnail")
+        || label.contains("sprite")
+}
+
 fn subtitle_tracks(data: &Value, api: &ApiClient) -> Vec<SubtitleTrack> {
     data.get("subtitles")
         .and_then(Value::as_array)
@@ -1231,15 +1246,19 @@ fn subtitle_tracks(data: &Value, api: &ApiClient) -> Vec<SubtitleTrack> {
                 .get("url")
                 .or_else(|| track.get("file"))
                 .and_then(Value::as_str)?;
+            let label = track
+                .get("label")
+                .or_else(|| track.get("language"))
+                .or_else(|| track.get("lang"))
+                .and_then(Value::as_str)
+                .unwrap_or("Subtitles");
+            let kind = track.get("kind").and_then(Value::as_str).unwrap_or("");
+            if is_thumbnail_track(url, label, kind) {
+                return None;
+            }
             Some(SubtitleTrack {
                 url: api.absolute(url),
-                label: track
-                    .get("label")
-                    .or_else(|| track.get("language"))
-                    .or_else(|| track.get("lang"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("Subtitles")
-                    .into(),
+                label: label.into(),
                 lang: track
                     .get("lang")
                     .and_then(Value::as_str)

@@ -96,11 +96,33 @@ const WATCH_BUDGET = 90e3;
 // requests just queue up behind each other.
 const goodServer = new Map(); // "anikoto:sub" -> "HD-1"
 
+// Thumbnail-sprite WebVTT files are listed beside real subtitles by some
+// embed hosts. They are not captions; showing one prints image references as
+// subtitle text.
+const THUMBNAIL_TRACK = /(?:\/preview\/|thumbnails?\.vtt|sprite_)/i;
+function isSubtitleTrack(track) {
+  if (!track || typeof track !== 'object') return false;
+  const url = String(track.url || track.file || track.src || '');
+  const label = String(track.label || track.lang || track.language || '');
+  const kind = String(track.kind || '').toLowerCase();
+  if (kind && !/subtitle|caption/.test(kind)) return false;
+  if (THUMBNAIL_TRACK.test(url)) return false;
+  if (/thumbnails?|sprite/i.test(label)) return false;
+  return true;
+}
+
 async function upstreamJson(rest, search, req, ms) {
   const r = await call(`/api${rest}`, search, req, { signal: AbortSignal.timeout(ms) });
   let body = rewrite(await r.text().catch(() => '{"error":"The streaming server sent an unreadable response."}'));
   let data = null;
   try { data = JSON.parse(body); } catch { /* leave null */ }
+  if (data && Array.isArray(data.subtitles)) {
+    const kept = data.subtitles.filter(isSubtitleTrack);
+    if (kept.length !== data.subtitles.length) {
+      data = { ...data, subtitles: kept };
+      body = JSON.stringify(data);
+    }
+  }
   // A 429 carries how long the limiter wants to be left alone; the watch
   // page turns that into an automatic retry instead of a dead end.
   return { status: r.status, body, data, retryAfter: Number(r.headers.get('retry-after')) || 0 };

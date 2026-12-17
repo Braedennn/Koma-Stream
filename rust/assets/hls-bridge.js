@@ -7,6 +7,8 @@
   let hlsPromise = null;
   let generation = 0;
   let picture = 'whole';
+  let activeTrack = null;
+  let syncing = false;
   const video = () => document.getElementById(VIDEO_ID);
   const player = () => document.getElementById(PLAYER_ID);
 
@@ -24,12 +26,40 @@
     return hlsPromise;
   }
 
+  function isThumbnailTrack(subtitle) {
+    const url = String(subtitle?.url || '');
+    const label = String(subtitle?.label || subtitle?.lang || '');
+    return /thumbnails?\.vtt|sprite|\/preview\//i.test(url) || /thumbnails?|sprite/i.test(label);
+  }
+
+  function enforceTracks() {
+    const v = video();
+    if (!v || syncing) return;
+    syncing = true;
+    try {
+      for (const el of v.querySelectorAll('track[data-koma-cc]')) {
+        const on = el === activeTrack;
+        const mode = on ? 'showing' : 'disabled';
+        if (el.track && el.track.mode !== mode) el.track.mode = mode;
+        if (el.default !== on) el.default = on;
+      }
+    } finally { syncing = false; }
+  }
+
   function tracks(subtitles, captions, language) {
     const v = video();
     if (!v) return;
     v.querySelectorAll('track[data-koma-cc]').forEach(track => track.remove());
-    for (const [index, subtitle] of (subtitles || []).entries()) {
-      if (!subtitle.url) continue;
+    activeTrack = null;
+    // Watch the media's text tracks so nothing else (a browser default or a
+    // stray track load) can turn a second subtitle track on beside the chosen
+    // one.
+    if (!v.dataset.komaCcWatch) {
+      v.dataset.komaCcWatch = '1';
+      v.textTracks.addEventListener('change', () => { if (!syncing) enforceTracks(); });
+    }
+    const usable = (subtitles || []).filter(subtitle => subtitle?.url && !isThumbnailTrack(subtitle));
+    for (const [index, subtitle] of usable.entries()) {
       const track = document.createElement('track');
       track.dataset.komaCc = String(index);
       track.kind = 'subtitles';
@@ -37,7 +67,7 @@
       track.srclang = subtitle.lang || '';
       track.src = subtitle.url;
       track.default = false;
-      track.addEventListener('load',position);
+      track.addEventListener('load', position);
       v.appendChild(track);
       track.track.mode = 'disabled';
     }
@@ -60,12 +90,11 @@
     if (!v) return;
     const tracks = [...v.querySelectorAll('track[data-koma-cc]')];
     const byLanguage = lang => tracks.find(t => t.srclang.toLowerCase().split('-')[0] === lang || t.label.toLowerCase().startsWith(lang));
-    const selected = typeof which === 'string' ? byLanguage(which) || (automatic && (byLanguage('en') || tracks[0])) : tracks[which];
-    for (const track of tracks) {
-      const on = track === selected;
-      track.track.mode = on ? 'showing' : 'disabled';
-      track.default = on;
-    }
+    const selected = typeof which === 'string'
+      ? byLanguage(which) || (automatic && (byLanguage('en') || tracks[0]))
+      : (typeof which === 'number' && which >= 0 ? tracks[which] : null);
+    activeTrack = selected || null;
+    enforceTracks();
     position();
     if (hls) {
       hls.subtitleDisplay = which !== -1;
@@ -242,6 +271,7 @@
     generation++;
     try { if (hls) hls.destroy(); } catch { /* leaving */ }
     hls = null;
+    activeTrack = null;
     const v = video();
     if (v) {
       v.pause();

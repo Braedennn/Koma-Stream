@@ -82,6 +82,26 @@ export interface AnikotoSubtitle {
   default?: boolean;
 }
 
+// A track is only a subtitle when it actually names subtitle/caption text.
+// Embed hosts also list thumbnail-sprite WebVTT files in `tracks[]`; left in,
+// they show up as selectable subtitles and render "thumbnails/sprite_0.webp"
+// as the caption text.
+function isRealSubtitle(url: string, label: string, kind?: string): boolean {
+  const k = String(kind || '').toLowerCase();
+  if (k && !/subtitle|caption/.test(k)) return false;
+  const u = String(url || '').toLowerCase();
+  const l = String(label || '').toLowerCase();
+  if (/thumbnails?\.vtt|sprite|\/preview\//.test(u)) return false;
+  if (/thumbnails?|sprite/.test(l)) return false;
+  return true;
+}
+
+function collectSubtitles(tracks: any[]): AnikotoSubtitle[] {
+  return (tracks || [])
+    .filter((t: any) => t?.file && isRealSubtitle(t.file, String(t.label ?? t.language ?? ''), t.kind))
+    .map((t: any) => ({ url: t.file, lang: t.label ?? t.language ?? 'Unknown', default: Boolean(t.default) }));
+}
+
 export interface AnikotoStream {
   embedUrl: string;
   m3u8: string | null;
@@ -409,6 +429,7 @@ async function parseM3u8Subtitles(m3u8Url: string, referer: string): Promise<Ani
       const label = line.match(/NAME="([^"]+)"/)?.[1];
       const isDefault = /DEFAULT=YES/i.test(line);
       const fullUri = uri.startsWith('http') ? uri : new URL(uri, m3u8Url).toString();
+      if (!isRealSubtitle(fullUri, label || '')) continue;
       tracks.push({ url: fullUri, lang: label || 'Unknown', default: isDefault });
     }
     return tracks;
@@ -574,9 +595,7 @@ async function resolveVidstream(embedUrl: string, referer: string): Promise<Anik
     });
 
     const sources = data?.data?.sources ?? [];
-    const subtitles: AnikotoSubtitle[] = (data?.data?.tracks ?? [])
-      .filter((t: any) => t?.file)
-      .map((t: any) => ({ url: t.file, lang: t.label ?? 'Unknown', default: Boolean(t.default) }));
+    const subtitles: AnikotoSubtitle[] = collectSubtitles(data?.data?.tracks ?? []);
     const m3u8: string | undefined = sources[0]?.url;
     if (!m3u8) {
       log('vidstream: save_data.php had no sources', { saveDataUrl, data });
@@ -629,9 +648,7 @@ async function doMegacloud(embedUrl: string, html: string, referer: string, serv
       timeout: 8000,
     });
 
-    const subtitles: AnikotoSubtitle[] = (data?.tracks || [])
-      .filter((t: any) => t?.file)
-      .map((t: any) => ({ url: t.file, lang: t.label ?? 'Unknown', default: Boolean(t.default) }));
+    const subtitles: AnikotoSubtitle[] = collectSubtitles(data?.tracks || []);
 
     let m3u8: string | null = null;
     if (!data?.encrypted || data?.sources?.[0]?.file?.includes('.m3u8')) {
@@ -898,9 +915,7 @@ async function doMegaplay(host: string, html: string, referer: string, serverNam
       timeout: 8000,
     });
     let m3u8: string | null | undefined = data?.sources?.file;
-    const subtitles: AnikotoSubtitle[] = (data?.tracks || [])
-      .filter((t: any) => t?.file)
-      .map((t: any) => ({ url: t.file, lang: t.label ?? 'Unknown', default: Boolean(t.default) }));
+    const subtitles: AnikotoSubtitle[] = collectSubtitles(data?.tracks || []);
 
     // Newer megaplay responses stop sending a plaintext sources.file and
     // instead send an `enc` blob — decrypt it, then HMAC-sign the resulting

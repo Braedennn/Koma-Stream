@@ -851,9 +851,14 @@ export class Player {
     }
     $$('track[data-koma-cc]', v).forEach(t => t.remove());
 
+    // Thumbnail-sprite WebVTTs are sometimes listed beside subtitles; they
+    // are not captions and must never be selectable or rendered as text.
+    const isThumbnail = s => /thumbnails?\.vtt|sprite|\/preview\//i.test(String(s?.url || ''))
+      || /thumbnails?|sprite/i.test(String(s?.lang || s?.label || ''));
+    const usable = subtitles.filter(s => !isThumbnail(s));
     // Keep four source tracks plus the one explicitly downloaded release.
-    const downloaded = subtitles.filter(s => s.source === 'opensubtitles').slice(-1);
-    const list = [...subtitles.filter(s => s.source !== 'opensubtitles').slice(0, 4), ...downloaded];
+    const downloaded = usable.filter(s => s.source === 'opensubtitles').slice(-1);
+    const list = [...usable.filter(s => s.source !== 'opensubtitles').slice(0, 4), ...downloaded];
     // Identity is explicit: two English releases are two different choices.
     this._ccList = list.map((s, i) => ({
       id: String(s.id || `source:${s.url || i}`),
