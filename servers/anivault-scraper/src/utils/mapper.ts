@@ -159,21 +159,23 @@ export async function getSiteIds(anilistId: number): Promise<SiteIds | null> {
     siteIds: {},
   };
 
-  // Try Anify for site mappings
-  try {
-    const res = await axios.get(`https://api.anify.tv/info/${anilistId}`, {
-      params: { fields: 'mappings' },
-      timeout: 8000,
-    });
-    const mappings: any[] = res.data?.mappings ?? [];
-    for (const m of mappings) {
-      if (m.providerId === 'zoro')      result.siteIds.zoro = m.id;
-      if (m.providerId === 'gogoanime') result.siteIds.gogoanime = m.id;
-      
-      if (m.providerId === 'mal' && !result.malId) result.malId = parseInt(m.id);
+  // Anify supplied the legacy zoro/gogoanime ids (not used for playback)
+  // and a MAL-id fallback. Awaiting it on every lookup cost most of a second
+  // when the service is unreachable, so it is only asked when the ANiList
+  // answer carried no MAL id.
+  if (!result.malId) {
+    try {
+      const res = await axios.get(`https://api.anify.tv/info/${anilistId}`, {
+        params: { fields: 'mappings' },
+        timeout: 4000,
+      });
+      const mappings: any[] = res.data?.mappings ?? [];
+      for (const m of mappings) {
+        if (m.providerId === 'mal' && !result.malId) result.malId = parseInt(m.id);
+      }
+    } catch {
+      // Anify down or missing — fall through to direct scraper fallbacks below
     }
-  } catch {
-    // Anify down or missing — fall through to direct scraper fallbacks below
   }
 
   // The sites are independent, so search them at the same time. DesiDub (slow, rate-limited)

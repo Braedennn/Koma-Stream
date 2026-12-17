@@ -63,6 +63,12 @@ let mutations = null;
 let motionWired = false;
 let revealSafety = 0;
 
+// The Android phone keeps the lightness of "reduced motion" for the heavy
+// parts: page transitions, staggered reveals and the observers that drive
+// them are skipped so navigation and scrolling stay immediate.
+const litePhone = () => document.documentElement.classList.contains('android')
+  && !document.documentElement.classList.contains('tv');
+
 export function initMotion(root) {
   motionRoot = root;
   if (!motionWired) {
@@ -75,7 +81,7 @@ export function initMotion(root) {
   observer = null;
   mutations?.disconnect();
   clearTimeout(revealSafety);
-  if (!motionAllowed() || !('IntersectionObserver' in window)) {
+  if (litePhone() || !motionAllowed() || !('IntersectionObserver' in window)) {
     root.querySelectorAll(REVEAL).forEach(el => el.classList.add('in'));
     return;
   }
@@ -147,7 +153,7 @@ export function swapView(app, root) {
   const outgoing = live;
   live = root;
 
-  if (!outgoing || outgoing === root || !motionAllowed()) {
+  if (!outgoing || outgoing === root || !motionAllowed() || litePhone()) {
     app.replaceChildren(root);
     root.classList.add('view-in');
     return;

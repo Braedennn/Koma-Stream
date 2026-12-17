@@ -48,16 +48,14 @@ export async function watch(root, { params: [id], query, alive }) {
   // one. Everything else - the Watch button, a deep link, the next episode -
   // starts the episode from its beginning.
   let askedAt = Math.max(0, Number(query.get('t')) || 0);
-  // Start with the known catalogue count. Wait for metadata only if it
-  // is needed to identify the requested episode.
+  // Start playback from the catalogue's own episode list immediately. The
+  // streaming server's episode names and thumbnails arrive in parallel and
+  // are merged into the list afterwards, so naming a long show never delays
+  // the first frame.
   let src = null;
   const provisional = episodeIndex(a, schedule);
-  if (!provisional.length || (asked && !provisional.some(e => e.n === asked))) {
-    [schedule, src] = await Promise.all([schedP, srcP]);
-  }
-  if (!alive()) return;
-
-  const list = episodeIndex(a, schedule, src?.episodes || [], src?.offset || 0);
+  const list = provisional.length ? provisional
+    : [{ n: asked > 0 ? asked : 1, title: '', thumb: '', later: false }];
   let aired = list.filter(e => !e.later);
   let yt = ytId(a);
   // Where an arrival starts: the episode asked for, the next one you have not
@@ -800,20 +798,22 @@ export async function watch(root, { params: [id], query, alive }) {
       initRails(box);
     }).catch(() => {});
   }
-  renderRelated();
-
   syncPrefUI();
   updateUI();
   syncPresence();
   prepareRelated();
   renderPlayerArea();
+  // Recommendations and the rest of the page are built after playback has
+  // been asked for, so a large rail of posters never delays the player.
+  requestAnimationFrame(() => { if (alive() && root.isConnected) renderRelated(); });
 
   const initialSourceId = a.id;
   if (!src) Promise.all([schedP, srcP]).then(([dates, part]) => {
     if (!alive() || a.id !== initialSourceId) return;
     schedule = dates;
+    const was = ep?.n;
     list.splice(0, list.length, ...episodeIndex(a, schedule, part?.episodes || [], part?.offset || 0));
-    ep = list.find(e => e.n === ep?.n) || ep;
+    ep = list.find(e => e.n === was) || list.find(e => e.n === asked) || ep;
     aired = list.filter(e => !e.later);
     updateUI();
     prepareRelated();

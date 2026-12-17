@@ -631,8 +631,12 @@ document.addEventListener('click', e => {
 });
 
 /* ---------- header: transparent over hero images, solid once you scroll ---------- */
+let headerSolid = null;
 function solidHeader() {
-  header.classList.toggle('solid', scrollY > 30 || !html.classList.contains('has-hero'));
+  const on = scrollY > 30 || !html.classList.contains('has-hero');
+  if (on === headerSolid) return;
+  headerSolid = on;
+  header.classList.toggle('solid', on);
 }
 addEventListener('scroll', solidHeader, { passive: true });
 

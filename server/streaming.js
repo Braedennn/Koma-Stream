@@ -592,7 +592,20 @@ async function buildPlan(anilistId) {
 
   const anik = await upstreamJson('/episodes', `?anilistId=${anilistId}&source=anikoto`, null, 60000).catch(() => null);
   const entry = anik?.data;
-  const own = entry?.siteId ? await anikotoEntry(entry.siteId).catch(() => null) : null;
+  // The episodes AniVault already fetched carry their source number and MAL
+  // stamp in their id ("slug::num::ids::mal::timestamp"), so the entry can be
+  // checked without fetching the Anikoto page a second time. Only when the
+  // listing is empty/unreadable is the page read directly.
+  const entryEpisodes = (entry?.episodes || []).map(episode => ({
+    ...episode,
+    num: Number(episode.num),
+    mal: Number(String(episode.id || '').split('::')[3]) || 0,
+  }));
+  const own = entry?.siteId
+    ? entryEpisodes.length
+      ? { slug: entry.siteId, episodes: entryEpisodes, mals: [...new Set(entryEpisodes.map(e => e.mal).filter(Boolean))] }
+      : await anikotoEntry(entry.siteId).catch(() => null)
+    : null;
 
   // The entry is this part — or the site would not say — so play it as it is.
   // A MAL-less numbered sequel has no such proof and must never fall back to
@@ -632,12 +645,14 @@ async function buildPlan(anilistId) {
     }
   }
 
-  // The entry belongs to another part — or the streaming server has no entry
+  // The entry belongs to another part - or the streaming server has no entry
   // for this show at all. Find the ones that hold ours.
   const mine = await ourPart(media, want, count);
   // Our part's episode titles, from whoever names them the same way the sites
-  // do — the site's own entry first, then the episode list the database has.
-  const titles = await ourTitles(media, mine?.episodes || []);
+  // do - the site's own entry first, then the episode list the database has.
+  // The naming lookup runs in the background so it never holds up playback.
+  const titles = ourTitles(media, mine?.episodes || []).catch(() => mine?.episodes || []);
+  const siteTitles = mine?.episodes || [];
   const options = [];
 
   // The entry that proves it holds our part, played by name. The streaming
@@ -653,10 +668,10 @@ async function buildPlan(anilistId) {
     options.push({ source: 'anikoto', anikotoId: mine.slug, siteId: mine.slug, offset: 0 });
   }
 
-  // The entry the streaming server found may still hold the whole season —
+  // The entry the streaming server found may still hold the whole season -
   // then our part starts further in.
-  if (titles.length && entry?.episodes?.length) {
-    const offset = matchOffset(titles, entry.episodes);
+  if (siteTitles.length && entry?.episodes?.length) {
+    const offset = matchOffset(siteTitles, entry.episodes);
     if (offset >= 0) options.push({ source: 'anikoto', siteId: entry?.siteId, offset });
   }
 

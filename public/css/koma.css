@@ -1758,7 +1758,7 @@ html.android:not(.tv) .settings-modal input, html.android:not(.tv) .settings-mod
      the picture. */
   .player-shell { aspect-ratio: auto; height: auto; }
   .kplayer { display: flex; flex-direction: column; height: auto; --kp-bar-h: var(--kp-bar-measured, 0px); }
-  .kplayer video { position: static; inset: auto; width: 100%; height: auto; aspect-ratio: var(--ar); --kp-v-top: 0px; --kp-v-left: 0px; --kp-v-w: 100%; --kp-v-h: auto; }
+  .kplayer video { position: static; inset: auto; width: 100%; height: auto; aspect-ratio: var(--ar); }
   .kp-bottom { position: static; flex: none; padding: 4px 8px 8px; background: #000; }
   .kp-shade, .kp-start, .kp-busy, .kp-error { inset: 0 0 var(--kp-bar-h) 0; }
   .kp-menu { bottom: calc(var(--kp-bar-h) + 8px); }
@@ -1778,6 +1778,35 @@ html.android:not(.tv) .settings-modal input, html.android:not(.tv) .settings-mod
   .card-x { opacity: 1; transform: none; }
   .kp-vol-rail { width: 48px; }
   .kp-vol-rail span { opacity: 1; }
+}
+
+/* Fullscreen on a phone: the stacked layout above is for the page, not for a
+   full screen. In portrait the screen is tall, and the page layout left the
+   picture and controls pinned to the top with empty background underneath.
+   Fullscreen keeps the whole window and overlays the controls on the picture,
+   in either orientation. */
+html.fs-video, html.fs-video body { overflow: hidden; }
+@media (max-width: 560px) {
+  .kplayer:fullscreen, .kplayer.fs-video { display: block; height: 100vh; }
+  .kplayer:fullscreen video, .kplayer.fs-video video {
+    position: absolute; inset: auto;
+    top: var(--kp-v-top, 0px); left: var(--kp-v-left, 0px);
+    width: var(--kp-v-w, 100%); height: var(--kp-v-h, 100%);
+    aspect-ratio: auto; object-fit: contain;
+  }
+  .kplayer:fullscreen .kp-bottom, .kplayer.fs-video .kp-bottom {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    padding: 22px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    background: linear-gradient(180deg, transparent, rgba(0, 0, 0, .72));
+  }
+  .kplayer:fullscreen .kp-shade, .kplayer.fs-video .kp-shade,
+  .kplayer:fullscreen .kp-start, .kplayer.fs-video .kp-start,
+  .kplayer:fullscreen .kp-busy, .kplayer.fs-video .kp-busy,
+  .kplayer:fullscreen .kp-error, .kplayer.fs-video .kp-error { inset: 0; }
+  .kplayer:fullscreen .kp-menu, .kplayer.fs-video .kp-menu { bottom: 66px; }
+  .kplayer:fullscreen .kp-skipbtn, .kplayer.fs-video .kp-skipbtn,
+  .kplayer:fullscreen .kp-nextcard, .kplayer.fs-video .kp-nextcard { bottom: 92px; right: 12px; }
+  .kplayer:fullscreen.idle .kp-bottom, .kplayer.fs-video.idle .kp-bottom { opacity: 0; pointer-events: none; }
 }
 
 /* ---------- the Android shell ---------- */
@@ -1801,6 +1830,38 @@ html.android, html.android * { scrollbar-width: none; }
 html.android::-webkit-scrollbar,
 html.android ::-webkit-scrollbar { width: 0; height: 0; display: none; }
 html.android .scroll-rail { display: none; }
+
+/* ---------- phone performance ----------
+   A phone GPU cannot afford the desktop's layered effects while scrolling.
+   Backdrop blur on every badge and quick button, the blurred edge masks on
+   rails, full-screen blur filters and per-card entrance animations are the
+   expensive parts; the flat colours below look the same at a glance and cost
+   almost nothing to composite. Offscreen rows and cards are skipped until
+   they approach the viewport. */
+html.android:not(.tv) *,
+html.android:not(.tv) *::before,
+html.android:not(.tv) *::after,
+html.android:not(.tv) *::backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.android:not(.tv) .track { -webkit-mask-image: none; mask-image: none; }
+html.android:not(.tv) .hero-figure .blur,
+html.android:not(.tv) .d-backdrop .d-fill,
+html.android:not(.tv) .kp-ambient,
+html.android:not(.tv) .kp-preview-still { display: none !important; }
+html.android:not(.tv) #app > div.view-in,
+html.android:not(.tv) #app > div.view-out,
+html.android:not(.tv) .reveal,
+html.android:not(.tv) .reveal.in,
+html.android:not(.tv) .hero .slide.on { animation: none !important; }
+html.android:not(.tv) .reveal,
+html.android:not(.tv) .reveal.in { opacity: 1 !important; transform: none !important; }
+html.android:not(.tv) .row { content-visibility: auto; contain-intrinsic-size: auto 340px; }
+html.android:not(.tv) .grid > .card { content-visibility: auto; contain-intrinsic-size: auto 260px; }
+html.android:not(.tv) .quick { background: rgba(12, 12, 12, .72); }
+html.android:not(.tv) button,
+html.android:not(.tv) a { touch-action: manipulation; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, *::backdrop { animation: none !important; transition: none !important; scroll-behavior: auto !important; backdrop-filter: none !important; }
   /* Nothing may stay hidden waiting for an animation that will never run. */
