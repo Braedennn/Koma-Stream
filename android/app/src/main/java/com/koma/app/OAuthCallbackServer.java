@@ -10,12 +10,12 @@ import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 
-public final class OAuthCallbackServer {
+final class OAuthCallbackServer {
 
   private ServerSocket server;
   private Thread worker;
 
-  public static OAuthCallbackServer start(int port) {
+  static OAuthCallbackServer start(int port) {
     OAuthCallbackServer listener = new OAuthCallbackServer();
     try {
       listener.server = new ServerSocket();
@@ -32,7 +32,7 @@ public final class OAuthCallbackServer {
     return listener;
   }
 
-  public void stop() {
+  void stop() {
     ServerSocket open = server;
     server = null;
     if (open != null) {

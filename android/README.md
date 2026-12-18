@@ -13,32 +13,17 @@ its own OpenSubtitles application key.
 
 ## How it works
 
-The phone and TV flavors share the Node servers, the Rust JNI core and the
-public site, but not the visible shell:
-
-- **Phone** (`app.koma.stream`): a native Android UI in Java
-  (`app/src/main/java/com/koma/app/phone/`). Home, Browse, Anime details,
-  Watch, Schedule, Library, Stats, Manga, the chapter reader and Settings are
-  native views loaded from the same loopback Koma API. Video plays through
-  AndroidX Media3/ExoPlayer with hardware decoding and WebVTT subtitles. The
-  first launch imports the old WebView's localStorage library/progress; the
-  built-in web overlay remains for AniList/MyAnimeList sign-in, OpenSubtitles,
-  watch-together and backup tools, and exchanges state with the native store.
-- **TV** (`app.koma.stream.tv`): the shared Koma web UI in a WebView with
-  remote-key routing (`KomaCore.remote`) and embedded component markup.
-
 ```
 MainActivity (Java)
-├─ phone: PhoneApp (native views) ── loopback Koma API
-│    └─ built-in web overlay (account / web tools) ── WebView
-├─ tv: WebView ── http://127.0.0.1:<port>   the Koma site
+├─ WebView
+│  └─ http://127.0.0.1:<port>   the Koma site
 ├─ Node runtime (nodejs-mobile 18.20.4)
-│    ├─ Koma server               site, API and local state
-│    └─ AniVault                  streaming proxy on the next loopback port
+│  ├─ Koma server               site, API and local state
+│  └─ AniVault                  streaming proxy on the next loopback port
 └─ KomaCore (Rust, rust/android)
-     ├─ remote-key routing
-     ├─ episode indexing
-     └─ component markup for the TV renderer
+   ├─ remote-key routing
+   ├─ episode indexing
+   └─ component markup for the TV renderer
 ```
 
 The Node project is assembled at build time from the repository root: the
@@ -121,7 +106,7 @@ E2:21:AD:FC:29:4A:BE:35:80:EC:85:68:ED:14:C8:4D:62:43:F7:40:32:B2:9A:D8:47:3D:78
 ```
 
 Version name and version code also live in that file. The current release is
-`1.12.1` / `11201`.
+`1.12.2` / `11202`.
 
 ## Updates
 

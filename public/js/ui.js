@@ -1,7 +1,7 @@
 // Formatting helpers and shared UI components: cards, rows, hero, dropdowns, episode index.
 import { inLibrary, inList, shelfOf, SHELVES, watchedSet } from './store.js';
 import { icon } from './icons.js';
-import { motionAllowed } from './motion.js';
+import { isLitePhone, motionAllowed } from './motion.js';
 
 export { icon };
 export const $ = (s, r = document) => r.querySelector(s);
@@ -184,17 +184,26 @@ export function initRails(root) {
     const track = $('.track', rail);
     const [prev, next] = $$('.rail-btn', rail);
     if (!prev) continue;
-    const update = () => {
-      prev.disabled = track.scrollLeft < 8;
-      next.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 8;
+    // Scrolling fires continuously: coalesce the state read to one frame and
+    // only touch the buttons when their disabled state actually changes.
+    let scheduled = false;
+    const compute = () => {
+      scheduled = false;
+      const left = track.scrollLeft;
+      const atStart = left < 8;
+      const atEnd = left + track.clientWidth >= track.scrollWidth - 8;
+      if (prev.disabled !== atStart) prev.disabled = atStart;
+      if (next.disabled !== atEnd) next.disabled = atEnd;
     };
+    const update = () => { if (!scheduled) { scheduled = true; requestAnimationFrame(compute); } };
     const size = () => {
       const p = $('.poster', track);
       if (p) rail.style.setProperty('--poster-h', `${p.offsetHeight}px`);
       update();
     };
-    prev.addEventListener('click', () => track.scrollBy({ left: -track.clientWidth * 0.85, behavior: motionAllowed() ? 'smooth' : 'auto' }));
-    next.addEventListener('click', () => track.scrollBy({ left: track.clientWidth * 0.85, behavior: motionAllowed() ? 'smooth' : 'auto' }));
+    const smooth = () => (motionAllowed() && !isLitePhone() ? 'smooth' : 'auto');
+    prev.addEventListener('click', () => track.scrollBy({ left: -track.clientWidth * 0.85, behavior: smooth() }));
+    next.addEventListener('click', () => track.scrollBy({ left: track.clientWidth * 0.85, behavior: smooth() }));
     track.addEventListener('scroll', update, { passive: true });
     new ResizeObserver(size).observe(track);
     size();

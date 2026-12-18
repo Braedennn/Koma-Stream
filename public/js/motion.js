@@ -19,6 +19,11 @@ export const motionOn = () => {
 // motion as well as CSS. A zero-duration animation is still an animation:
 // the hero used to advance continuously when its fill animation ended at once.
 export const motionAllowed = () => motionOn() && !reduced.matches;
+// The Android phone runs inside a WebView on phone hardware. Smooth scrolling,
+// hover listeners and the custom scrollbar cost frames there without adding
+// anything visible, so those paths stay off on the phone.
+export const isLitePhone = () => (document.documentElement.classList.contains('android')
+  || Boolean(globalThis.KomaAndroid)) && !document.documentElement.classList.contains('tv');
 export const setMotion = on => {
   try { localStorage.setItem(MOTION_KEY, on ? '1' : '0'); } catch { /* private mode */ }
   applyMotion();
@@ -63,12 +68,6 @@ let mutations = null;
 let motionWired = false;
 let revealSafety = 0;
 
-// The Android phone keeps the lightness of "reduced motion" for the heavy
-// parts: page transitions, staggered reveals and the observers that drive
-// them are skipped so navigation and scrolling stay immediate.
-const litePhone = () => document.documentElement.classList.contains('android')
-  && !document.documentElement.classList.contains('tv');
-
 export function initMotion(root) {
   motionRoot = root;
   if (!motionWired) {
@@ -81,7 +80,7 @@ export function initMotion(root) {
   observer = null;
   mutations?.disconnect();
   clearTimeout(revealSafety);
-  if (litePhone() || !motionAllowed() || !('IntersectionObserver' in window)) {
+  if (isLitePhone() || !motionAllowed() || !('IntersectionObserver' in window)) {
     root.querySelectorAll(REVEAL).forEach(el => el.classList.add('in'));
     return;
   }
@@ -153,7 +152,7 @@ export function swapView(app, root) {
   const outgoing = live;
   live = root;
 
-  if (!outgoing || outgoing === root || !motionAllowed() || litePhone()) {
+  if (!outgoing || outgoing === root || !motionAllowed() || isLitePhone()) {
     app.replaceChildren(root);
     root.classList.add('view-in');
     return;

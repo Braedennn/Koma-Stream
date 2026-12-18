@@ -1862,6 +1862,31 @@ html.android:not(.tv) .grid > .card { content-visibility: auto; contain-intrinsi
 html.android:not(.tv) .quick { background: rgba(12, 12, 12, .72); }
 html.android:not(.tv) button,
 html.android:not(.tv) a { touch-action: manipulation; }
+/* Phone-only work trimming: cards in horizontal rails and rows in long lists
+   are skipped until they approach the viewport. Long shows render 1000+
+   episode rows; painting only the visible ones keeps scrolling responsive. */
+html.android:not(.tv) .track > .card { content-visibility: auto; contain-intrinsic-size: auto 250px; }
+html.android:not(.tv) .ep-item { content-visibility: auto; contain-intrinsic-size: auto 52px; }
+html.android:not(.tv) .ep-grid > .ep { content-visibility: auto; contain-intrinsic-size: auto 250px; }
+html.android:not(.tv) .slot { content-visibility: auto; contain-intrinsic-size: auto 96px; }
+html.android:not(.tv) .manga-chapter { content-visibility: auto; contain-intrinsic-size: auto 66px; }
+/* Pointer-only hover lifts and image fades cost continuous compositor layers
+   on a touch screen without adding anything the viewer can use. */
+html.android:not(.tv) img.fade { transition: none !important; }
+html.android:not(.tv) .card,
+html.android:not(.tv) .card *,
+html.android:not(.tv) .slot,
+html.android:not(.tv) .slot *,
+html.android:not(.tv) .ep-item,
+html.android:not(.tv) .ep-item *,
+html.android:not(.tv) .ep-grid > .ep,
+html.android:not(.tv) .ep-grid > .ep *,
+html.android:not(.tv) .manga-chapter,
+html.android:not(.tv) .manga-chapter * { transition: none !important; }
+html.android:not(.tv) .card:hover .poster-wrap,
+html.android:not(.tv) .card:focus-within .poster-wrap,
+html.android:not(.tv) .card:hover .poster img,
+html.android:not(.tv) .card:focus-within .poster img { transform: none !important; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, *::backdrop { animation: none !important; transition: none !important; scroll-behavior: auto !important; backdrop-filter: none !important; }
   /* Nothing may stay hidden waiting for an animation that will never run. */

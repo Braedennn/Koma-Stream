@@ -28,8 +28,6 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import com.janeasystems.rn_nodejs_mobile.RNNodeJsMobileModule;
 
@@ -75,9 +73,6 @@ public class MainActivity extends Activity {
   private static final int BACKUP_LIMIT = 12 * 1024 * 1024;
   private String backupPayload;
   private boolean pickingBackup;
-  private com.koma.app.phone.PhoneApp nativePhone;
-  private boolean bootingNative;
-  private View nativeLoading;
   // Accessed on the UI thread; null means no recognition request is outstanding.
   private String voiceSearchToken;
 
@@ -225,6 +220,18 @@ public class MainActivity extends Activity {
     s.setSupportZoom(false);
     s.setBuiltInZoomControls(false);
     s.setDisplayZoomControls(false);
+    // Phone warmth: keep the page on its own black canvas, hide the WebView's
+    // native scrollbars (the site draws no scrollbar on Android), stop the
+    // glow overscroll and keep the renderer at foreground priority while the
+    // app is visible so scrolling is not throttled.
+    s.setCacheMode(WebSettings.LOAD_DEFAULT);
+    webView.setBackgroundColor(Color.BLACK);
+    webView.setVerticalScrollBarEnabled(false);
+    webView.setHorizontalScrollBarEnabled(false);
+    webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+    }
     videoChromeClient = new VideoChromeClient();
     webView.setWebViewClient(new AccountWebViewClient());
     webView.setWebChromeClient(videoChromeClient);
@@ -378,11 +385,7 @@ public class MainActivity extends Activity {
                 // layout and the remote's navigation are the television's.
                 String callback = pendingAuthCallback;
                 pendingAuthCallback = null;
-                if (!BuildConfig.IS_TV) {
-                  // The phone gets the native UI; the webview reads the existing
-                  // browser storage once, then stays hidden as the boot host.
-                  bootNative(p, callback);
-                } else if (callback != null) handleAuthCallback(callback);
+                if (callback != null) handleAuthCallback(callback);
                 else webView.loadUrl("http://127.0.0.1:" + p + (BuildConfig.IS_TV ? "/?tv=1" : "/"));
               }
             });
@@ -397,69 +400,6 @@ public class MainActivity extends Activity {
         splashStatus("Koma didn't start. Check the app's diagnostic log.");
       }
     }).start();
-  }
-
-  /** Shows the native phone UI and carries the old webview's local data over. */
-  private void bootNative(int port, String callback) {
-    if (activityGone()) return;
-    webView.setVisibility(View.INVISIBLE);
-    LinearLayout cover = new LinearLayout(this);
-    cover.setOrientation(LinearLayout.VERTICAL);
-    cover.setGravity(android.view.Gravity.CENTER);
-    cover.setBackgroundColor(Color.BLACK);
-    TextView word = new TextView(this);
-    word.setText("koma");
-    word.setTextColor(Color.WHITE);
-    word.setTextSize(34);
-    word.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
-    cover.addView(word);
-    nativeLoading = cover;
-    rootLayout.addView(cover, new FrameLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-    pendingNativeCallback = callback;
-    bootingNative = true;
-    webView.loadUrl("http://127.0.0.1:" + port + "/");
-  }
-
-  private String pendingNativeCallback;
-
-  private void migrateAndShowNative() {
-    if (activityGone() || activePort <= 0) return;
-    final int port = activePort;
-    webView.evaluateJavascript(
-        "(function(){try{var ks=['koma.v1','koma.shelf.v1','koma.progress','koma.journal.v1','koma.take.v1','koma.audio'];"
-            + "var o={};ks.forEach(function(k){var v=localStorage.getItem(k);if(v!==null)o[k]=v;});return JSON.stringify(o);}catch(e){return '{}';}})()",
-        value -> runOnUiThread(() -> {
-          if (activityGone()) return;
-          if (nativePhone == null) {
-            final com.koma.app.phone.PhoneApp app = new com.koma.app.phone.PhoneApp(MainActivity.this, port);
-            try {
-              String text = value;
-              if (text != null) {
-                Object first = new org.json.JSONTokener(text).nextValue();
-                String json = first instanceof String ? (String) first : text;
-                app.store.migrate(new JSONObject(json));
-              }
-            } catch (Exception ignored) {}
-            nativePhone = app;
-            rootLayout.addView(app.root, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            nativePhone.root.requestApplyInsets();
-            nativePhone.openHome();
-          }
-          webView.stopLoading();
-          webView.loadUrl("about:blank");
-          webView.setVisibility(View.GONE);
-          if (nativeLoading != null) {
-            rootLayout.removeView(nativeLoading);
-            nativeLoading = null;
-          }
-          if (pendingNativeCallback != null) {
-            String cb = pendingNativeCallback;
-            pendingNativeCallback = null;
-            nativePhone.handleAuthUrl(cb);
-          }
-        }));
   }
 
   /**
@@ -912,7 +852,6 @@ public class MainActivity extends Activity {
     if (!BuildConfig.APPLICATION_ID.equals(uri.getScheme()) || !"auth".equals(uri.getHost())) return;
     String name = uri.getPathSegments().isEmpty() ? "" : uri.getPathSegments().get(0);
     if (!"anilist".equals(name) && !"myanimelist".equals(name)) return;
-    if (nativePhone != null && nativePhone.handleAuthUrl(value)) return;
 
     int port = sitePort();
     if (port <= 0) {
@@ -956,11 +895,6 @@ public class MainActivity extends Activity {
     @Override
     public void onPageFinished(WebView view, String url) {
       super.onPageFinished(view, url);
-      if (bootingNative && url != null && url.startsWith("http://127.0.0.1:")) {
-        bootingNative = false;
-        migrateAndShowNative();
-        return;
-      }
       if ("file:///android_asset/splash.html".equals(url)) {
         if (!serversStarted) {
           serversStarted = true;
@@ -1020,11 +954,6 @@ public class MainActivity extends Activity {
     if (updatePrompt != null && updatePrompt.isShowing()) {
       updateManager.defer();
       updatePrompt.dismissAsLater();
-      return;
-    }
-    if (nativePhone != null) {
-      if (nativePhone.handleBack()) return;
-      MainActivity.super.onBackPressed();
       return;
     }
     // Fullscreen video first, then the page's own panels: the page is asked

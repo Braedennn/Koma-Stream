@@ -15,7 +15,7 @@ import { list } from './views/list.js';
 import { stats } from './views/stats.js';
 import { notFound } from './views/notfound.js';
 import { initAudioBadges } from './streaming.js';
-import { abandon, applyMotion, arrive, initMotion, motionAllowed, swapView } from './motion.js';
+import { abandon, applyMotion, arrive, initMotion, isLitePhone, motionAllowed, swapView } from './motion.js';
 import { initSettings } from './settings.js';
 import { initSubtitles } from './subtitles.js';
 import { initDialogs } from './dialog.js';
@@ -624,7 +624,7 @@ document.addEventListener('click', e => {
   if (url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
   e.preventDefault();
   if (url.pathname === location.pathname && url.search === location.search && url.hash) {
-    document.getElementById(decodeURIComponent(url.hash.slice(1)))?.scrollIntoView({ behavior: motionAllowed() ? 'smooth' : 'auto' });
+    document.getElementById(decodeURIComponent(url.hash.slice(1)))?.scrollIntoView({ behavior: motionAllowed() && !isLitePhone() ? 'smooth' : 'auto' });
     return;
   }
   go(url.pathname + url.search + url.hash);
@@ -638,7 +638,11 @@ function solidHeader() {
   headerSolid = on;
   header.classList.toggle('solid', on);
 }
-addEventListener('scroll', solidHeader, { passive: true });
+let headerFrame = 0;
+addEventListener('scroll', () => {
+  if (headerFrame) return;
+  headerFrame = requestAnimationFrame(() => { headerFrame = 0; solidHeader(); });
+}, { passive: true });
 
 /* ---------- images fade in once loaded ---------- */
 const loaded = e => { if (e.target.classList?.contains('fade')) e.target.classList.add('loaded'); };
@@ -822,8 +826,8 @@ initRoomUI();
 initPresence().catch(() => {});
 initVersion();
 initWindow();
-initScrollbar();
+if (!isLitePhone()) initScrollbar();
 // The previews need a pointer - or, on a television, the focus. They are off
 // on a television until the viewer asks for them, and the card menu carries
 // what the preview was for until then.
-if (!tv || previewsOn()) initPreviews();
+if (!isLitePhone() && (!tv || previewsOn())) initPreviews();

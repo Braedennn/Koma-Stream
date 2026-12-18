@@ -9,7 +9,7 @@
 // inside the same player, so the next card starts in a fraction of a second
 // instead of loading a second embed.
 import { ensureHls } from './player.js';
-import { motionAllowed } from './motion.js';
+import { isLitePhone, motionAllowed } from './motion.js';
 import { streamWatch } from './streaming.js';
 import { icon } from './icons.js';
 import { profileKey } from './profiles.js';
@@ -557,7 +557,7 @@ export function stopPreviews() { stop(); stopEpisode(); }
 
 let started = false;
 export function initPreviews() {
-  if (started) return;
+  if (started || isLitePhone()) return;
   started = true;
   document.addEventListener('pointerover', onOver);
   document.addEventListener('pointerout', onOut);

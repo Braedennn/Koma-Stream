@@ -140,11 +140,27 @@ function paint(scope) {
  * Paint badges for every [data-audio-badge] slot under `scope`, including
  * nodes added later (browse infinite scroll, lazy rows). Call once per view.
  */
+let badgeObserver = null;
 export function initAudioBadges(scope) {
   paint(scope);
-  const io = new MutationObserver(() => {
-    io.disconnect();
-    requestAnimationFrame(() => { if (scope.isConnected) { paint(scope); io.observe(scope, { childList: true, subtree: true }); } });
+  // One observer at a time: the previous page's observer must not linger.
+  if (badgeObserver) badgeObserver.disconnect();
+  let queued = false;
+  const io = new MutationObserver(muts => {
+    // Only new badge slots need painting; unrelated DOM churn (hero timer,
+    // episode list updates, dialogs) does not rescan the whole page.
+    let hasSlot = false;
+    for (const m of muts) {
+      for (const n of m.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        if (n.matches('[data-audio-badge]') || n.querySelector('[data-audio-badge]')) { hasSlot = true; break; }
+      }
+      if (hasSlot) break;
+    }
+    if (!hasSlot || queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; if (scope.isConnected) paint(scope); });
   });
   io.observe(scope, { childList: true, subtree: true });
+  badgeObserver = io;
 }
