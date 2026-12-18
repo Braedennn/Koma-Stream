@@ -7,6 +7,9 @@
 }
 html.fs-video { overflow: hidden; }
 .rust-app, .rust-app * { -webkit-user-drag: none; }
+/* The new spinning-top mark sits on the header with no tile behind it. */
+.rust-app .logo-mark { width: 34px; height: 34px; background: transparent; border-radius: 10px; color: inherit; }
+.rust-app .logo-mark .i { width: 34px; height: 34px; }
 html.in-app .title-drag { position:absolute; inset:0; z-index:-1; }
 .shelf-menu[popover] { margin:0; inset:auto; color:var(--text); }
 .hero-aud:not(:has(.aud)) { display:none; }

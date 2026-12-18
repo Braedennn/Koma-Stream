@@ -1,6 +1,6 @@
 [package]
 name = "koma-rust"
-version = "1.12.2"
+version = "1.12.3"
 edition = "2024"
 rust-version = "1.88"
 description = "Koma's Rust interface and desktop/mobile application shell"

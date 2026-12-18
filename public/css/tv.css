@@ -73,16 +73,17 @@ html.tv .scroll-rail { display: none !important; }
   color: var(--text);
 }
 .tv-rail-mark {
-  width: 52px;
-  height: 52px;
+  width: 58px;
+  height: 58px;
   flex: none;
-  border-radius: 14px;
+  border-radius: 0;
   display: grid;
   place-items: center;
-  background: var(--primary);
-  color: var(--primary-fg);
+  background: transparent;
+  color: inherit;
 }
-.tv-rail-mark .i { width: 24px; height: 24px; }
+.tv-rail-mark .i,
+.tv-rail-mark .tv-rail-art { width: 100%; height: 100%; object-fit: contain; display: block; }
 .tv-rail-word {
   font-family: var(--display);
   font-size: 18px;
@@ -1237,7 +1238,8 @@ html.tv-profile-open body > :not(.tv-profiles) { visibility: hidden; }
   background: radial-gradient(ellipse at 50% 25%, #172027 0%, #090c0f 42%, #050607 78%);
 }
 .tv-profile-brand { position: absolute; top: 42px; left: 54px; display: flex; align-items: center; gap: 12px; font-size: 30px; font-weight: 700; letter-spacing: -.04em; }
-.tv-profile-mark { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 14px; background: var(--text); color: var(--bg); font-size: 30px; }
+.tv-profile-mark { width: 58px; height: 58px; display: grid; place-items: center; background: transparent; color: inherit; font-size: 0; }
+.tv-profile-mark img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .tv-profile-panel { width: min(1420px, 100%); max-height: calc(100vh - 130px); overflow-y: auto; scrollbar-width: none; text-align: center; padding: 16px 24px 28px; }
 .tv-profile-panel::-webkit-scrollbar { display: none; }
 .tv-profile-panel.compact { width: min(760px, 100%); }

@@ -2,6 +2,17 @@ use dioxus::prelude::*;
 
 #[component]
 pub fn Icon(name: String) -> Element {
+    if name == "logo" {
+        const LOGO: &str = include_str!("../../assets/icon-top-inner.svg");
+        return rsx! {
+            svg {
+                class: "i",
+                view_box: "105 155 815 815",
+                "aria-hidden": "true",
+                dangerous_inner_html: LOGO,
+            }
+        };
+    }
     let brand = matches!(name.as_str(), "logo" | "discord" | "github");
     let path = match name.as_str() {
         "logo" | "play" => {

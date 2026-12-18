@@ -992,7 +992,7 @@ function buildRail() {
     icons: Object.fromEntries(['play', 'search', 'dice', 'gear', ...RAIL_ITEMS.map(r => r.icon)].map(k => [k, icon(k)])),
   })) ?? `
     <div class="tv-rail-logo" aria-hidden="true">
-      <span class="tv-rail-mark">${icon('play')}</span>
+      <span class="tv-rail-mark"><img class="tv-rail-art" src="/icon-mark.svg" alt=""></span>
       <span class="tv-rail-word">Koma TV</span>
     </div>
     <button class="tv-rail-item" type="button" data-tv-search>${icon('search')}<span>Search</span></button>

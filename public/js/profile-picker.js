@@ -28,7 +28,7 @@ export function chooseProfile({ editId = '', initialView = '' } = {}) {
     const profile = id => listProfiles().find(item => item.id === id);
     const active = () => profile(editId) || currentProfile();
     const errorHtml = () => `<p class="tv-profile-error" data-profile-error role="alert"${error ? '' : ' hidden'}>${esc(error)}</p>`;
-    const logo = `<div class="tv-profile-brand"><span class="tv-profile-mark">k</span><span>koma</span></div>`;
+    const logo = `<div class="tv-profile-brand"><span class="tv-profile-mark"><img src="/icon-mark.svg" alt=""></span><span>koma</span></div>`;
 
     function focusable() {
       return [...root.querySelectorAll('button:not([disabled]), input:not([disabled])')]

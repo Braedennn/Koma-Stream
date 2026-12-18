@@ -2393,7 +2393,7 @@ dependencies = [
 
 [[package]]
 name = "koma-rust"
-version = "1.12.2"
+version = "1.12.3"
 dependencies = [
  "chrono",
  "dioxus",

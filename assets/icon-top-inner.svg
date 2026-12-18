@@ -1,0 +1,238 @@
+<defs>
+    <!-- Background glow -->
+    <radialGradient id="bgHalo" cx="50%" cy="47%" r="58%">
+      <stop offset="0%" stop-color="#3A2FFF" stop-opacity=".28"/>
+      <stop offset="38%" stop-color="#7B2FFF" stop-opacity=".12"/>
+      <stop offset="68%" stop-color="#FF3D9A" stop-opacity=".05"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bgWarm" cx="52%" cy="72%" r="42%">
+      <stop offset="0%" stop-color="#FF6A3D" stop-opacity=".11"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Top facets -->
+    <linearGradient id="creamOuter" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFDF6"/>
+      <stop offset="46%" stop-color="#F6E8D6"/>
+      <stop offset="100%" stop-color="#D9C6E4"/>
+    </linearGradient>
+    <linearGradient id="creamTop" x1="0" y1="0" x2=".9" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#F7EDE0"/>
+      <stop offset="100%" stop-color="#D5C6F1"/>
+    </linearGradient>
+    <linearGradient id="creamLower" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F7EDE4"/>
+      <stop offset="100%" stop-color="#BFB1E4"/>
+    </linearGradient>
+    <linearGradient id="topBand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#D9E4FF"/>
+      <stop offset="100%" stop-color="#8EA8FF"/>
+    </linearGradient>
+    <linearGradient id="frontBase" x1=".15" y1="0" x2=".85" y2="1">
+      <stop offset="0%" stop-color="#5A78FF"/>
+      <stop offset="34%" stop-color="#3957F0"/>
+      <stop offset="66%" stop-color="#2A3FCB"/>
+      <stop offset="100%" stop-color="#6E3BEA"/>
+    </linearGradient>
+    <linearGradient id="facetLight" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#A9C4FF" stop-opacity=".85"/>
+      <stop offset="100%" stop-color="#6D8CFF" stop-opacity=".15"/>
+    </linearGradient>
+    <linearGradient id="facetBlue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5477FF"/>
+      <stop offset="100%" stop-color="#2033B0"/>
+    </linearGradient>
+    <linearGradient id="facetDeep" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2538B8"/>
+      <stop offset="100%" stop-color="#141E6E"/>
+    </linearGradient>
+    <linearGradient id="facetViolet" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#8A6BFF"/>
+      <stop offset="100%" stop-color="#4B35D9"/>
+    </linearGradient>
+    <linearGradient id="facetCyan" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#86E9FF" stop-opacity=".55"/>
+      <stop offset="100%" stop-color="#3E7BFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Play rim -->
+    <linearGradient id="rimGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#D4F8FF"/>
+      <stop offset="45%" stop-color="#72DAFF"/>
+      <stop offset="100%" stop-color="#3C7DFF"/>
+    </linearGradient>
+
+    <!-- Stem -->
+    <linearGradient id="stem" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FFFDF6"/>
+      <stop offset="48%" stop-color="#F5E7D4"/>
+      <stop offset="100%" stop-color="#CDBBDA"/>
+    </linearGradient>
+    <linearGradient id="stemTop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E9D9C5"/>
+    </linearGradient>
+
+    <!-- Orbit ring -->
+    <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FF2E93"/>
+      <stop offset="28%" stop-color="#FF5A4D"/>
+      <stop offset="58%" stop-color="#FF9E3D"/>
+      <stop offset="82%" stop-color="#FFD24A"/>
+      <stop offset="100%" stop-color="#FFE98A"/>
+    </linearGradient>
+    <linearGradient id="ringDark" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8A0E5A"/>
+      <stop offset="50%" stop-color="#C2371F"/>
+      <stop offset="100%" stop-color="#C98A12"/>
+    </linearGradient>
+    <linearGradient id="ringShine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="30%" stop-color="#FFFFFF" stop-opacity=".75"/>
+      <stop offset="55%" stop-color="#FFFFFF" stop-opacity=".2"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Accent colours -->
+    <linearGradient id="cyanStar" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#C9FBFF"/>
+      <stop offset="55%" stop-color="#5FE3FF"/>
+      <stop offset="100%" stop-color="#2F8BFF"/>
+    </linearGradient>
+    <linearGradient id="pinkStar" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFD1EC"/>
+      <stop offset="50%" stop-color="#FF5FB2"/>
+      <stop offset="100%" stop-color="#B33DFF"/>
+    </linearGradient>
+    <radialGradient id="dotPink" cx="35%" cy="30%" r="75%">
+      <stop offset="0%" stop-color="#FF9BD5"/>
+      <stop offset="60%" stop-color="#FF3D9A"/>
+      <stop offset="100%" stop-color="#A623FF"/>
+    </radialGradient>
+    <radialGradient id="dotCyan" cx="35%" cy="30%" r="75%">
+      <stop offset="0%" stop-color="#C5FBFF"/>
+      <stop offset="65%" stop-color="#38C8FF"/>
+      <stop offset="100%" stop-color="#2D63FF"/>
+    </radialGradient>
+
+    <filter id="softGlow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="10" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="bigGlow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="20"/>
+    </filter>
+    <clipPath id="frontClip">
+      <path d="M -95 -55 L 20 -135 L 90 -110 L 170 -165 L 255 40 L 120 155 L -20 355 L -80 240 L -115 180 L -85 75 Z"/>
+    </clipPath>
+  </defs>
+
+
+
+  <!-- ===== ORBIT RING: BACK HALF ===== -->
+  <g transform="translate(512 592) rotate(-17)">
+
+    <path d="M -380 0 A 380 118 0 0 1 380 0" fill="none" stroke="url(#ringDark)" stroke-width="40" stroke-linecap="round" opacity=".85"/>
+    <path d="M -380 0 A 380 118 0 0 1 380 0" fill="none" stroke="url(#ringGrad)" stroke-width="32" stroke-linecap="round"/>
+
+  </g>
+
+  <!-- ===== THE TOP ===== -->
+  <g transform="translate(505 540) rotate(14)">
+    <!-- Cream outer left facet -->
+    <path d="M -205 -165 L -95 -55 L -85 75 L -140 115 L -240 -35 Z" fill="url(#creamOuter)"/>
+    <!-- Cream top facet -->
+    <path d="M -205 -165 L -20 -215 L 20 -135 L -95 -55 Z" fill="url(#creamTop)"/>
+    <!-- Top band (pearl -> periwinkle) -->
+    <path d="M -20 -215 L 170 -165 L 90 -110 L 20 -135 Z" fill="url(#topBand)"/>
+    <!-- Lower-left cream / lilac sliver -->
+    <path d="M -140 115 L -115 180 L -80 240 L -85 75 Z" fill="url(#creamLower)"/>
+
+    <!-- Front blue base face -->
+    <path d="M -95 -55 L 20 -135 L 90 -110 L 170 -165 L 255 40 L 120 155 L -20 355 L -80 240 L -115 180 L -85 75 Z" fill="url(#frontBase)"/>
+
+    <!-- Blue facet overlays -->
+    <g clip-path="url(#frontClip)">
+      <!-- top-right luminous facet -->
+      <path d="M 20 -135 L 90 -110 L 170 -165 L 255 40 L 110 -25 Z" fill="url(#facetLight)" opacity=".8"/>
+      <!-- right mid facet -->
+      <path d="M 110 -25 L 255 40 L 120 155 L 35 105 Z" fill="url(#facetBlue)" opacity=".72"/>
+      <!-- lower-right deep facet -->
+      <path d="M 35 105 L 120 155 L -20 355 L -10 205 Z" fill="url(#facetDeep)" opacity=".85"/>
+      <!-- lower-left violet facet -->
+      <path d="M -85 75 L 35 105 L -10 205 L -20 355 L -80 240 L -115 180 Z" fill="url(#facetViolet)" opacity=".5"/>
+      <!-- cyan reflection sweep -->
+      <path d="M -95 -55 L 20 -135 L 90 -110 L 0 -5 L -85 75 Z" fill="url(#facetCyan)" opacity=".4"/>
+      <!-- soft highlight near the top ridge -->
+      <path d="M -95 -55 L 20 -135 L 58 -114 L -42 -42 Z" fill="#D5E4FF" opacity=".3"/>
+      <!-- subtle tip highlight -->
+      <path d="M -20 355 L -10 205 L -38 258 Z" fill="#5FE8FF" opacity=".3"/>
+    </g>
+
+    <!-- crisp facet ridge lines -->
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M -95 -55 L 20 -135 L 90 -110 L 170 -165 L 255 40" stroke="#CFE0FF" stroke-width="3" opacity=".55"/>
+      <path d="M 110 -25 L 35 105 L -10 205 L -20 355" stroke="#93AAFF" stroke-width="2.6" opacity=".4"/>
+      <path d="M -85 75 L -115 180" stroke="#FFFFFF" stroke-width="2.6" opacity=".25"/>
+      <path d="M -205 -165 L -95 -55" stroke="#FFFFFF" stroke-width="3" opacity=".5"/>
+    </g>
+    <!-- soft shadow along the left edge for depth -->
+    <path d="M -240 -35 L -140 115 L -115 180 L -128 182 L -154 118 L -250 -34 Z" fill="#241E6E" opacity=".28"/>
+
+    <!-- Shadow under the stem on the top face -->
+    <ellipse cx="104" cy="-168" rx="44" ry="21" fill="#1B2370" opacity=".35" transform="rotate(14 104 -168)"/>
+
+    <!-- Stem sitting on the top face -->
+    <g transform="translate(102 -178) rotate(20)">
+      <rect x="-40" y="-156" width="80" height="180" rx="26" fill="url(#stem)"/>
+      <path d="M 18 -150 Q 40 -138 40 -108 L 40 -14 Q 40 9 24 14 Z" fill="#B9A7D6" opacity=".42"/>
+      <ellipse cx="0" cy="-132" rx="40" ry="14" fill="url(#stemTop)"/>
+      <ellipse cx="0" cy="-132" rx="40" ry="14" fill="none" stroke="#FFFFFF" stroke-width="2" opacity=".8"/>
+      <path d="M -27 -116 L -27 -30" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity=".6"/>
+    </g>
+
+    <!-- ===== PLAY CUTOUT ===== -->
+    <g transform="translate(26 30) rotate(3)">
+      <!-- soft outer glow -->
+
+      <!-- dark recessed rim -->
+      <path d="M -62 -48 L 92 4 L -62 58 Z" fill="#050918" stroke="#0A1240" stroke-width="26" stroke-linejoin="round"/>
+      <!-- bevel rim -->
+      <path d="M -62 -48 L 92 4 L -62 58 Z" fill="none" stroke="url(#rimGrad)" stroke-width="9" stroke-linejoin="round"/>
+      <!-- inner depth core -->
+      <path d="M -50 -32 L 66 4 L -50 36 Z" fill="#040715"/>
+      <!-- glossy rim highlight -->
+      <path d="M -60 -40 Q -20 -26 36 -6" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity=".65"/>
+    </g>
+  </g>
+
+  <!-- ===== ORBIT RING: FRONT HALF ===== -->
+  <g transform="translate(512 592) rotate(-17)">
+
+    <path d="M -380 0 A 380 118 0 0 0 380 0" fill="none" stroke="url(#ringDark)" stroke-width="42" stroke-linecap="round" transform="translate(0 7)"/>
+    <path d="M -380 0 A 380 118 0 0 0 380 0" fill="none" stroke="url(#ringGrad)" stroke-width="36" stroke-linecap="round"/>
+
+
+  </g>
+
+  <!-- ===== SPARKLES & PARTICLES ===== -->
+  <g>
+    <!-- left cyan four-point star -->
+    <path transform="translate(228 322) scale(1.02)" d="M 0 -46 C 7 -16 16 -7 46 0 C 16 7 7 16 0 46 C -7 16 -16 7 -46 0 C -16 -7 -7 -16 0 -46 Z" fill="url(#cyanStar)"/>
+    <!-- top-right pink tiny star -->
+    <path transform="translate(824 292) scale(.52)" d="M 0 -46 C 7 -16 16 -7 46 0 C 16 7 7 16 0 46 C -7 16 -16 7 -46 0 C -16 -7 -7 -16 0 -46 Z" fill="url(#pinkStar)"/>
+    <!-- small amber dot left of star -->
+    <circle cx="168" cy="396" r="8.5" fill="#FFD166" opacity=".9"/>
+    <!-- dashes -->
+    <line x1="796" y1="386" x2="862" y2="332" stroke="#5FE3FF" stroke-width="12" stroke-linecap="round" opacity=".9"/>
+    <line x1="190" y1="752" x2="254" y2="782" stroke="#FF5FB2" stroke-width="11" stroke-linecap="round" opacity=".82"/>
+    <!-- dots bottom right -->
+    <circle cx="796" cy="684" r="28" fill="url(#dotPink)"/>
+    <circle cx="700" cy="752" r="16" fill="url(#dotCyan)"/>
+    <circle cx="872" cy="592" r="7.5" fill="#FFD166" opacity=".85"/>
+  </g>
+  <!-- tiny crisp highlights on particles -->
+  <circle cx="788" cy="675" r="7.5" fill="#FFD6EE" opacity=".55"/>
+  <circle cx="695" cy="747" r="4.5" fill="#D4FBFF" opacity=".7"/>

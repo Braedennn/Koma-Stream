@@ -26,7 +26,7 @@ pub fn render(v: &Value, tv: bool) -> Option<String> {
             Some(format!(
                 r#"
     <div class="tv-rail-logo" aria-hidden="true">
-      <span class="tv-rail-mark">{}</span>
+      <span class="tv-rail-mark"><img class="tv-rail-art" src="/icon-mark.svg" alt=""></span>
       <span class="tv-rail-word">Koma TV</span>
     </div>
     <button class="tv-rail-item" type="button" data-tv-search>{}<span>Search</span></button>
@@ -34,7 +34,6 @@ pub fn render(v: &Value, tv: bool) -> Option<String> {
     <span class="tv-rail-gap"></span>
     <button class="tv-rail-item" type="button" data-tv-surprise>{}<span>Surprise</span></button>
     <button class="tv-rail-item" type="button" data-tv-settings>{}<span>Settings</span></button>"#,
-                icon("play"),
                 icon("search"),
                 icon("dice"),
                 icon("gear")
