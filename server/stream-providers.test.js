@@ -76,6 +76,14 @@ test('Anigato selects the requested episode and audio, retaining subtitle metada
   assert.deepEqual(answer.sources, [{ url: '/master', subtitles: [{ lang: 'English', url: '/sub.vtt' }] }]);
 });
 
+test('subtitle labels keep international names and strip controls and markup', async () => {
+  const tracks = ['日本語', 'Español (Latino)', 'العربية', 'E\u202eng<lish>', '\x00', '字'.repeat(50)]
+    .map(label => ({ label, file: '/captions.vtt' }));
+  const { sources } = await anigatoSources(params, null, async () => ({ url: '/master', tracks }));
+  assert.deepEqual(sources[0].subtitles.map(t => t.lang),
+    ['日本語', 'Español (Latino)', 'العربية', 'English', 'Subtitles', '字'.repeat(40)]);
+});
+
 test('Anigato retries an empty quick result once and never retries a refusal', async () => {
   const calls = [];
   const result = await anigatoSources(params, null, async url => {

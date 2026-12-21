@@ -12,11 +12,19 @@ async function json(url, referer, signal) {
   return JSON.parse(result.bytes.toString());
 }
 
+// Android's embedded Node lacks ICU. Unicode property escapes in a regex
+// literal prevent the whole server module from loading there.
+function subtitleLabel(value) {
+  const text = String(value || '').replace(/[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '')
+    .replace(/[^a-zA-Z0-9 ()\-\u00a0-\uffff]/g, '').trim();
+  return Array.from(text).slice(0, 40).join('') || 'Subtitles';
+}
+
 function tracks(items) {
   if (!Array.isArray(items)) return [];
   return items.slice(0, 12).map(t => ({
     url: typeof t === 'string' ? t : t?.file || t?.url || t?.src,
-    lang: String(t?.label || t?.lang || t?.language || 'Subtitles').replace(/[^\p{L} 0-9()-]/gu, '').slice(0, 40),
+    lang: subtitleLabel(t?.label || t?.lang || t?.language),
   })).filter(t => typeof t.url === 'string' && !/\.ass\b|thumbnail/i.test(t.url));
 }
 

@@ -91,6 +91,14 @@ const walk = (abs, rel) => {
 };
 walk(project, '');
 dirs.sort(); files.sort();
+// Desktop Node accepts regex property escapes that nodejs-mobile 18 rejects
+// at parse time. Check the actual server files headed into both APKs.
+for (const file of files) {
+  if (!/^nodejs-project\/(?:main|koma\/server(?:\/.*)?|anivault\/dist\/.*)\.js$/.test(file)) continue;
+  if (/\\[pP]\{/.test(readFileSync(join(assets, file), 'utf8'))) {
+    throw new Error('Android Node does not support Unicode property escapes in ' + file);
+  }
+}
 writeFileSync(join(assets, 'dir.list'), dirs.map(d => `${d}\n`).join(''));
 writeFileSync(join(assets, 'file.list'), files.map(f => `${f}\n`).join(''));
 
