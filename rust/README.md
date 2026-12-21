@@ -17,11 +17,11 @@ cargo run --manifest-path rust/Cargo.toml
 
 On launch the shell starts:
 
-- `servers/anivault-scraper` on `127.0.0.1:3000`
-- `servers/allanime-api` on `127.0.0.1:8000` when its Python environment exists
+- `servers/anivault-scraper` on the first free loopback port starting at 3000
+- `servers/allanime-api` on the first free loopback port starting at 8000 when its Python environment exists
 - the Koma site on `127.0.0.1:4000`
 
-The first two are optional if you already run them. For a browser-only session,
+The desktop launcher supplies its selected ports to the Koma site. For a browser-only session,
 run `npm start` in the repository root and open <http://localhost:4000>; the
 streaming and catalogue servers still need to be running for playback and
 sub/dub badges.

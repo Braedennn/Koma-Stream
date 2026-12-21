@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { gql } from './anilist.js';
 import { anilistIdOf, countById, countsOf, dubIndexAt, dubIndexReady, dubIndexSettled, dubIndexStale, ensureDubIndex } from './dubindex.js';
 
-const ALLANIME = process.env.KOMA_ALLANIME_URL || 'http://127.0.0.1:8000';
+import { catalogueBase as ALLANIME } from './backend-ports.js';
 const FILE = fileURLToPath(new URL('../.data/audio.json', import.meta.url));
 // The packaged app carries the latest known counts with it, so the first
 // launch can answer a language filter without the desktop catalogue server.

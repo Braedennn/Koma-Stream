@@ -1672,7 +1672,7 @@ export class Player {
     if (set === 'upscale') {
       setPref('upscale', t.dataset.val);
       this.toggleMenu(false);
-      this.upscaler.setMode(prefs.upscale);
+      this.upscaler.setMode(prefs.upscale, true);
       if (prefs.upscale === 'off') this.toastState('Upscaler · Off');
       return;
     }

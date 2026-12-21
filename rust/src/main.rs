@@ -47,6 +47,27 @@ fn main() {
 }
 
 #[cfg(not(target_os = "android"))]
+fn available_port(first: u16) -> u16 {
+    use std::net::{Ipv4Addr, TcpListener};
+    (first..=u16::MAX)
+        .find(|&port| port != 4000 && TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok())
+        .expect("No free Koma backend port")
+}
+
+#[cfg(all(test, not(target_os = "android")))]
+#[test]
+fn skips_busy_backend_ports() {
+    use std::net::{Ipv4Addr, TcpListener};
+    let first = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = first.local_addr().unwrap().port();
+    let next = available_port(port);
+    assert!(next > port);
+    let second = TcpListener::bind((Ipv4Addr::LOCALHOST, next)).unwrap();
+    assert!(available_port(port) > second.local_addr().unwrap().port());
+    assert!(available_port(4000) > 4000);
+}
+
+#[cfg(not(target_os = "android"))]
 fn start_servers() -> Vec<std::process::Child> {
     use std::{net::TcpStream, process::Command, time::Duration};
     let mut servers = Vec::new();
@@ -90,12 +111,16 @@ fn start_servers() -> Vec<std::process::Child> {
             servers.push(child)
         }
     };
-    if stream.join("dist/server.js").is_file() && !ready(3000) {
+    if ready(4000) {
+        return servers;
+    }
+    let stream_port = available_port(3000);
+    if stream.join("dist/server.js").is_file() {
         let mut cmd = Command::new(&node);
         cmd.current_dir(&stream).arg("dist/server.js");
         #[cfg(windows)]
         if let Some(key) = &key { cmd.env("ANIVAULT_API_KEY", key); }
-        launch(&mut cmd, 3000);
+        launch(&mut cmd, stream_port);
     }
     let python = audio.join(if packaged {
         "py/python.exe"
@@ -104,7 +129,8 @@ fn start_servers() -> Vec<std::process::Child> {
     } else {
         ".venv/bin/python"
     });
-    if python.is_file() && !ready(8000) {
+    let audio_port = available_port(8000.max(stream_port.saturating_add(1)));
+    if python.is_file() {
         launch(
             Command::new(python)
                 .current_dir(audio)
@@ -116,13 +142,15 @@ fn start_servers() -> Vec<std::process::Child> {
                     "--host",
                     "127.0.0.1",
                     "--port",
-                    "8000",
+                    &audio_port.to_string(),
                 ]),
-            8000,
+            audio_port,
         );
     }
-    if root.join("server.js").is_file() && !ready(4000) {
+    if root.join("server.js").is_file() {
         let mut cmd = Command::new(&node);
+        cmd.env("KOMA_ANIVAULT_URL", format!("http://127.0.0.1:{stream_port}"))
+            .env("KOMA_ALLANIME_URL", format!("http://127.0.0.1:{audio_port}"));
         cmd.current_dir(root).arg("server.js").env("KOMA_VERSION", env!("CARGO_PKG_VERSION")).env("KOMA_PRESENCE", "1");
         #[cfg(windows)]
         if let Some(key) = &key {

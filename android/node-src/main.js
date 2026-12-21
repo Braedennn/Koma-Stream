@@ -13,9 +13,8 @@ const root = dirname(fileURLToPath(import.meta.url));
 process.chdir(root);
 
 // The phone app and the television app can be installed side by side, and
-// then they both want the same ports. The first free pair wins: the site
-// takes one and the streaming API the next. The app is told which one the
-// site got, so it loads the site this app actually started.
+// then they both want the same ports. Only the site needs a port in the
+// native bridge's approved range. The API takes the next free port.
 const free = port => new Promise(done => {
   const probe = createServer();
   probe.once('error', () => done(false));
@@ -24,12 +23,11 @@ const free = port => new Promise(done => {
 });
 
 let site = 4180;
-let api = 4181;
-for (let i = 0; i < 20; i++) {
-  if (await free(site) && await free(api)) break;
-  site += 10;
-  api += 10;
-}
+while (site <= 4370 && !await free(site)) site += 10;
+if (site > 4370) throw new Error('No available Koma site port');
+let api = site + 1;
+while (api <= 65535 && !await free(api)) api++;
+if (api > 65535) throw new Error('No available Koma playback port');
 
 // The servers read their ports and the API key from the environment, so they
 // are set before either module is imported.

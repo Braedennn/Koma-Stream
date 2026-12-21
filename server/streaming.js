@@ -10,10 +10,11 @@ import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gql } from './anilist.js';
+import { withProviders, providerWatch } from './stream-providers.js';
 import { AUDIO_LANG, audioLanguageName, chooseAudio, normalizeDubLang, trackLang } from './audio-lang.js';
 import { anikotoCandidates, anikotoEntry, anikotoEpisodes, findProven, generic, heavenSearch, matchOffset, parseTitle, pickPart, samePart, sameSeries, searchTitle } from './part-map.js';
 
-const BASE = process.env.KOMA_ANIVAULT_URL || 'http://127.0.0.1:3000';
+import { streamingBase as BASE } from './backend-ports.js';
 // The streaming server's port. It is 3000 unless the app shell had to move it
 // (something else was already on that port), so the addresses it hands out are
 // rewritten with the port it is actually on.
@@ -742,7 +743,7 @@ async function partEpisodes(anilistId, plan) {
 }
 
 
-async function resolveWatch(search, req) {
+async function resolveWatch(search, req, finished = () => false) {
   const q = new URLSearchParams(search);
   const type = q.get('type') || 'sub';
   const want = type === 'dub' ? AUDIO_LANG.dub : AUDIO_LANG.sub;
@@ -785,8 +786,10 @@ async function resolveWatch(search, req) {
   }
   let last = null, mismatch = null, ranOut = false;
   for (const opt of options) {
+    if (finished()) return null;
     if (Date.now() >= deadline) { ranOut = true; break; }
-    const r = await watchOn(opt, q, req, type, deadline, want);
+    const r = await watchOn(opt, q, req, type, deadline, want, finished);
+    if (finished()) return null;
     if (r.status === 200) return r;
     if (r.langMismatch) mismatch = mismatch || r;
     // A later sub-only source saying "no dub" must not hide an earlier host
@@ -862,12 +865,12 @@ function pinnedTo(p, server, fresh = false) {
 /** One source, one episode — the episode number the way that source counts it. */
 export { checkSources, sourceProblem };
 
-export async function watchOn(opt, q, req, type, deadline, want = AUDIO_LANG[type] || AUDIO_LANG.sub) {
+export async function watchOn(opt, q, req, type, deadline, want = AUDIO_LANG[type] || AUDIO_LANG.sub, finished = () => false) {
   // Every call in here is given only the time that is left. A mirror that
   // hangs must not eat the whole budget: the other mirrors and the other
   // sources still have to be tried inside it.
   const until = deadline || (Date.now() + WATCH_BUDGET);
-  const left = () => Math.max(0, until - Date.now());
+  const left = () => finished() ? 0 : Math.max(0, until - Date.now());
   const p = new URLSearchParams(q);
   const avoidServer = p.get('avoidServer') || '';
   p.delete('avoidServer'); // Koma's recovery hint is not part of AniVault's API.
@@ -974,6 +977,7 @@ export async function watchOn(opt, q, req, type, deadline, want = AUDIO_LANG[typ
     break;
   }
   if (!answer) {
+    if (finished()) return null;
     const late = left() <= 0;
     if (!late && !playbackFailed && mismatch) {
       if (remembered) goodServer.delete(key);
@@ -1086,7 +1090,9 @@ export async function proxyJson(req, res, rest, search) {
       return r ? sendJson(res, r.status, r.body, retryHeaders(r)) : sendJson(res, 503, OFFLINE);
     }
   }
-  const job = rest === '/watch' ? resolveWatch(search, req)
+  const job = rest === '/watch' ? withProviders(q,
+    finished => resolveWatch(search, req, finished),
+    (name, params, signal) => providerWatch(name, params, signal, mediaOf))
     : upstreamJson(rest, search, req, 120000);
   if (cacheable) {
     inflight.set(key, job);

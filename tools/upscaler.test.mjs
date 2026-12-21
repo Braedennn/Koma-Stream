@@ -45,7 +45,33 @@ test('Auto lowers the ceiling under GPU or decoder pressure and falls back at Li
   slow.skipped = 12;
   slow.measure(true);
   assert.equal(slow.renderer, null);
-  assert.match(slow.message, /Original video/);
+  assert.equal(slow.message, undefined);
+});
+
+test('Auto changes presets silently while manual presets still confirm the quality', async () => {
+  const previous = { window: globalThis.window, document: globalThis.document };
+  const node = () => ({ append() {}, remove() {}, setAttribute() {} });
+  globalThis.document = { createElement: node };
+  globalThis.window = { KomaUpscaleRenderer: async () => ({ destroy() {} }) };
+  const player = new KomaUpscaler({ parentElement: node(), isConnected: true, paused: true });
+  const notices = [];
+  player.layout = player.schedule = () => {};
+  player.notice = msg => notices.push(msg);
+  try {
+    player.mode = 'auto';
+    for (const level of [1, 2, 1, 0]) await player.start(level);
+    assert.equal(player.level, 0);
+    assert.deepEqual(notices, []);
+    player.mode = 'high';
+    await player.start(2);
+    assert.deepEqual(notices, ['High 2×']);
+  } finally {
+    player.destroy();
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[name];
+      else globalThis[name] = value;
+    }
+  }
 });
 
 test('switching off while the renderer loads discards the pending setup', async t => {

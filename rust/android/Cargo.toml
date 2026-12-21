@@ -1,6 +1,6 @@
 [package]
 name = "koma-android"
-version = "1.12.4"
+version = "1.12.5"
 edition = "2024"
 [lib]
 crate-type = ["cdylib"]

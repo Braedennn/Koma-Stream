@@ -290,7 +290,7 @@
   }
 
   window.komaRustMedia = {
-    upscale(mode) { upscaler?.setMode(mode); },
+    upscale(mode) { upscaler?.setMode(mode, true); },
     load, play, pause, seek, volume, speed, fullscreen, quality, levels, ensureHls, position, tracks,
     selectSubtitle, seekClientX, volumeClientX, pictureMode, destroy,
     togglePlay() { const v = video(); if (v) v.paused ? play() : pause(); },

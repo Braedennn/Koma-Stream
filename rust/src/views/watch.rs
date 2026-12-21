@@ -42,6 +42,13 @@ struct ResolvedStream {
     audio: String,
 }
 
+#[derive(Clone)]
+struct StartupRetry {
+    key: (u32, String, u32),
+    position: f64,
+    server: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 struct SubtitleTrack {
     url: String,
@@ -108,7 +115,13 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
             "sub".into()
         }
     });
-    let stream_retry = use_signal(|| 0_u32);
+    let mut stream_retry = use_signal(|| 0_u32);
+    let mut recovery = use_signal(|| None::<StartupRetry>);
+    let mut start_position = use_signal(|| 0.0_f64);
+    use_effect(move || {
+        let _ = (current_episode(), audio());
+        recovery.set(None);
+    });
     let details = use_resource(move || async move {
         context.api.get(&format!("/api/anime/{anime_id}")).await
     });
@@ -127,7 +140,10 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
         let key = (current_episode(), audio(), stream_retry());
         let request = if *previous_retry.peek() != key.2 {
             previous_retry.set(key.2);
-            StreamRequest::Retry
+            match recovery.peek().as_ref().filter(|retry| retry.key == key) {
+                Some(retry) => StreamRequest::Recover(retry.server.clone()),
+                None => StreamRequest::Retry,
+            }
         } else if *initial_load.peek() && key.0 == episode && resume_position(at) > 0.0 {
             StreamRequest::Resume
         } else {
@@ -262,6 +278,8 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
         else {
             return;
         };
+        let recovered_at = recovery.peek().as_ref().filter(|retry| retry.key == key)
+            .map(|retry| retry.position);
         applied.set(Some(key));
         if stream.get("embedUrl").and_then(Value::as_str).is_some()
             && !stream.get("hlsProxyUrl").and_then(Value::as_str).is_some()
@@ -295,13 +313,16 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
         let saved = context.state.peek().saved.settings.clone();
         let first = *initial_load.peek() && number == episode;
         initial_load.set(false);
-        let resume_at = if !first && *time.peek()>0.0 {
+        let resume_at = if let Some(position) = recovered_at {
+            position
+        } else if !first && *time.peek()>0.0 {
             *time.peek()
         } else if first && restore_paused.is_some() {
             at.unwrap_or_default() as f64
         } else {
             resume_position(at.filter(|_| first))
         };
+        start_position.set(resume_at);
         let config = json!({
             "src": src,
             "mode": mode,
@@ -769,6 +790,27 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                             },
                             onerror: move |_| {
                                 if resolving || *current_episode.peek() != current { return; }
+                                let key = (current, audio.peek().clone(), *stream_retry.peek());
+                                if applied.peek().as_ref() != Some(&key) { return; }
+                                // A successful lookup can still point at an unusable playlist.
+                                // Retry once before the first frame, keeping the original seek
+                                // even if the failed video element has already reset to zero.
+                                let retried = recovery.peek().as_ref().is_some_and(|retry| retry.key == key);
+                                if !*started.peek() && !retried {
+                                    let server = active_stream.peek().as_ref()
+                                        .and_then(|result| result.as_ref().ok())
+                                        .and_then(|stream| stream.data.get("server"))
+                                        .and_then(Value::as_str).unwrap_or_default().to_owned();
+                                    recovery.set(Some(StartupRetry {
+                                        key: (current, key.1, key.2 + 1),
+                                        position: *start_position.peek(),
+                                        server,
+                                    }));
+                                    busy.set(true);
+                                    stream_retry += 1;
+                                    media_command("destroy()");
+                                    return;
+                                }
                                 busy.set(false);
                                 media_error.set(Some("The video could not be played. Try refreshing the stream.".into()));
                             }
@@ -1305,11 +1347,12 @@ fn subtitle_tracks(data: &Value, api: &ApiClient) -> Vec<SubtitleTrack> {
         .collect()
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 enum StreamRequest {
     Normal,
     Resume,
     Retry,
+    Recover(String),
 }
 
 async fn resolve_stream(
@@ -1324,6 +1367,12 @@ async fn resolve_stream(
     );
     if kind == "dub" { path.push_str("&dubLang=en"); }
     if request != StreamRequest::Normal { path.push_str("&fresh=1"); }
+    if let StreamRequest::Recover(server) = &request {
+        if !server.is_empty() {
+            path.push_str("&avoidServer=");
+            path.extend(url::form_urlencoded::byte_serialize(server.as_bytes()));
+        }
+    }
     // Leave room for a cold local server to recover within the original minute.
     let resume = request == StreamRequest::Resume;
     let wait = Duration::from_secs(if resume { 30 } else { 60 });
@@ -1647,6 +1696,26 @@ mod tests {
             .block_on(resolve_stream(&api, 42, 7, "sub", StreamRequest::Resume)).unwrap();
         worker.join().unwrap();
         assert_eq!(stream.data["hlsProxyUrl"], "/fixture.m3u8");
+    }
+
+    #[test]
+    fn startup_recovery_keeps_episode_and_dub_and_avoids_the_failed_server() {
+        use std::io::{BufRead, BufReader, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let api = ApiClient::new(format!("http://{}", server.local_addr().unwrap()));
+        let worker = std::thread::spawn(move || {
+            let (mut socket, _) = server.accept().unwrap();
+            let mut lines = BufReader::new(&socket).lines().map_while(Result::ok);
+            let request = lines.next().unwrap();
+            assert!(request.contains("anilistId=159042&ep=6&type=dub&dubLang=en&fresh=1&avoidServer=Xanime "));
+            for line in lines { if line.is_empty() { break; } }
+            write!(socket, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{{}}").unwrap();
+        });
+        let result = tokio::runtime::Builder::new_current_thread()
+            .enable_all().build().unwrap()
+            .block_on(resolve_stream(&api, 159042, 6, "dub", StreamRequest::Recover("Xanime".into())));
+        worker.join().unwrap();
+        assert_eq!(result.unwrap().audio, "dub");
     }
 
     #[test]

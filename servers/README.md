@@ -8,8 +8,33 @@ are vendored here with small patches so every app can ship the same runtime.
 | `anivault-scraper` | Node + TypeScript + Express | 3000 | Streaming API: sub/dub streams, HLS/MP4 proxying, metadata |
 | `allanime-api` | Python + FastAPI | 8000 | Catalogue search and sub/dub episode counts |
 
+These are preferred ports. The desktop and PowerShell launchers advance to
+the next free port when one is busy. For browser development, start the
+helpers before starting the site so it reads the selected ports from
+`servers/logs/ports.json`. Restart the site if the backend ports change.
+
 Both bind to loopback only. The Koma server proxies to them, so the browser
 never talks to either service directly.
+
+## Additional playback sources
+
+Desktop, phone and TV use the Xanime adapter in
+`server/stream-providers.js` for automatic episode playback. There are no
+additional services to start. The standalone `xanime-api` and `anigato-api`
+directories, dependencies and credentials are unnecessary for builds.
+
+AniVault gets a 1.5-second head start. A slow or failed lookup starts Xanime.
+Anigato is disabled pending approval for automated access. Xanime requests can
+also happen during episode prefetch. Xanime receives the series title and
+episode lookup.
+Providers and media hosts see the device's public IP. Koma sends no account
+tokens or browser cookies to these adapters.
+
+The adapters support HLS. Koma checks the playlist and first segment before
+using a result. The player receives temporary local paths. If a provider
+changes CDN domains, review the new destinations before changing the host
+rules in `server/provider-media.js`. Run `node --test server/stream-providers.test.js`
+for offline checks.
 
 ## Development
 

@@ -7,6 +7,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as api from './server/api.js';
 import { proxyJson, proxyMedia, ping } from './server/streaming.js';
+import { desktopMediaHeaders, providerMedia } from './server/provider-media.js';
 import { audioCounts } from './server/audio.js';
 import { ensureDubIndex } from './server/dubindex.js';
 import { handleRoom, lanAddress, roomInfo, setLanHandler } from './server/room.js';
@@ -216,10 +217,8 @@ async function handle(req, res, { lan = false } = {}) {
         if (file && (req.method === 'GET' || req.method === 'HEAD')) {
           const data = await subtitles.readSubtitle(file[1]);
           if (!data) return send(req, res, 404, JSON.stringify({ error: 'This subtitle is not in the local cache.' }), TYPES['.json'], { 'Cache-Control': 'no-store' });
-          const origin = req.headers.origin;
-          const desktop = ['http://dioxus.index.html', 'https://dioxus.index.html', 'dioxus://index.html'].includes(origin);
           return send(req, res, 200, data, 'text/vtt; charset=utf-8', { 'Cache-Control': 'private, max-age=86400, immutable',
-            ...(desktop ? { 'Access-Control-Allow-Origin': origin } : {}) });
+            ...desktopMediaHeaders(req.headers.origin) });
         }
         return send(req, res, 404, JSON.stringify({ error: 'No such subtitle endpoint.' }), TYPES['.json'], { 'Cache-Control': 'no-store' });
       } catch (error) {
@@ -361,6 +360,7 @@ async function handle(req, res, { lan = false } = {}) {
       }
     }
     // Streaming-server passthrough routes come before the JSON API table.
+    if (path.startsWith('/api/provider-media/')) return providerMedia(req, res, path);
     if (/^\/api\/proxy\/(hls|video|subtitle)$/.test(path)) return proxyMedia(req, res, path, url.search);
     if (path.startsWith('/api/stream/')) return proxyJson(req, res, path.slice('/api/stream'.length), url.search);
     if (path === '/api/stream-status') {

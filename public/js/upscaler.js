@@ -47,13 +47,14 @@
       this.timer = setTimeout(() => note.remove(), 3000);
     }
 
-    setMode(mode) {
+    setMode(mode, announce = false) {
       this.destroy();
       if (!['auto', 'light', 'balanced', 'high'].includes(mode)) return;
       if (!window.WebGL2RenderingContext || !window.ResizeObserver) {
         return this.notice('WebGL2 unavailable · Playing original video');
       }
       this.mode = mode;
+      if (announce && mode === 'auto') this.notice('Auto');
       this.events = new AbortController();
       const opts = { signal: this.events.signal };
       const v = this.video;
@@ -113,7 +114,8 @@
       this.limit = autoLimit(v);
       if (this.limit < 0 && (this.mode === 'auto' || v.videoWidth * v.videoHeight > 1920 * 1080)) {
         this.clear();
-        return this.notice('Original video · Source exceeds GPU memory budget');
+        if (this.mode !== 'auto') this.notice('Original video · Source exceeds GPU memory budget');
+        return;
       }
       const level = this.mode === 'auto' ? Math.min(1, this.limit) : ['light', 'balanced', 'high'].indexOf(this.mode);
       this.start(level);
@@ -148,7 +150,7 @@
         this.layout();
         if (!v.paused) this.draw();
         if (this.renderer === renderer) {
-          this.notice((this.mode === 'auto' ? 'Auto · ' : '') + names[level] + ' 2×');
+          if (this.mode !== 'auto') this.notice(names[level] + ' 2×');
           this.schedule();
         }
       } catch { fail(); }
@@ -255,7 +257,7 @@
         this.limit = this.level - 1;
         if (this.limit >= 0) return this.start(this.limit);
         this.clear();
-        return this.notice('Auto · Original video for smoother playback');
+        return;
       }
       if (fast && this.level < this.limit) return this.start(this.level + 1);
       this.resetMeter();

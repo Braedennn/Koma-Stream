@@ -12,7 +12,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-const ALLANIME = process.env.KOMA_ALLANIME_URL || 'http://127.0.0.1:8000';
+import { catalogueBase as ALLANIME } from './backend-ports.js';
 const FILE = fileURLToPath(new URL('../.data/dubindex.json', import.meta.url));
 // The packaged Android app has no AllAnime catalogue of its own. It carries
 // the latest known dub index with the app so the language filter has real
