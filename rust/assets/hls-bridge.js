@@ -4,6 +4,7 @@
   const VIDEO_ID = 'koma-video';
   const PLAYER_ID = 'koma-player';
   let hls = null;
+  let upscaler = null;
   let hlsPromise = null;
   let generation = 0;
   let picture = 'whole';
@@ -140,6 +141,8 @@
     const root = player();
     if (!v || !root) return;
     picture = options.picture === 'fill' ? 'fill' : 'whole';
+    upscaler?.destroy();
+    upscaler = new window.KomaUpscaler(v, new URL('upscale-renderer.js', options.hlsScript).href);
     try { if (hls) hls.destroy(); } catch { /* old stream */ }
     hls = null;
     v.pause();
@@ -155,12 +158,15 @@
     root.querySelector('.kp-ambient')?.style.setProperty('background-image', options.poster ? `url("${String(options.poster).replace(/["\\]/g, '\\$&')}")` : '');
     layout();
 
+    const resume = Number(options.resumeAt || 0);
     if (options.mode === 'hls') {
       try { await ensureHls(options.hlsScript); }
       catch { if (own === generation) v.dispatchEvent(new Event('error')); return; }
       if (own !== generation || !v.isConnected) return;
       if (window.Hls?.isSupported()) {
         hls = new Hls({
+          // Fetch the saved segment first, even if the opening segment stalls.
+          startPosition: resume > 0 ? resume : -1,
           enableWorker: true,
           lowLatencyMode: false,
           backBufferLength: 90,
@@ -202,8 +208,8 @@
     } else v.src = options.src;
     if (own !== generation) return;
     tracks(options.subtitles, options.captions, options.captionLanguage || 0);
-    const resume = Number(options.resumeAt || 0);
-    if (resume > 0) v.addEventListener('loadedmetadata', () => { if (own === generation) v.currentTime = resume; }, { once: true });
+    upscaler.setMode(options.upscale);
+    if (!hls && resume > 0) v.addEventListener('loadedmetadata', () => { if (own === generation) seek(resume); }, { once: true });
     v.addEventListener('loadedmetadata', layout, { once: true });
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({
@@ -269,6 +275,8 @@
   function pictureMode(mode) { picture = mode === 'fill' ? 'fill' : 'whole'; layout(); }
   function destroy() {
     generation++;
+    upscaler?.destroy();
+    upscaler = null;
     try { if (hls) hls.destroy(); } catch { /* leaving */ }
     hls = null;
     activeTrack = null;
@@ -282,6 +290,7 @@
   }
 
   window.komaRustMedia = {
+    upscale(mode) { upscaler?.setMode(mode); },
     load, play, pause, seek, volume, speed, fullscreen, quality, levels, ensureHls, position, tracks,
     selectSubtitle, seekClientX, volumeClientX, pictureMode, destroy,
     togglePlay() { const v = video(); if (v) v.paused ? play() : pause(); },

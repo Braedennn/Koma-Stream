@@ -27,9 +27,13 @@ export async function watch(root, { params: [id], query, alive }) {
   const wantType = query.get('type') === 'dub' || query.get('type') === 'sub' ? query.get('type') : getAudioPref();
   // Dub deep links always mean English, including links saved by older builds.
   const wantDubLang = query.get('type') === 'dub' ? normalizeDubLang(query.get('dubLang')) : getDubLanguage();
-  const guessEp = Number(query.get('ep'));
-  if (guessEp) streamWatch({
-    anilistId: Number(id), ep: guessEp, type: wantType, dubLang: wantDubLang, source: 'anikoto',
+  const asked = Number(query.get('ep'));
+  // Only the explicit Continue link supplies a position. Start its fresh
+  // lookup here so the player shares it while the episode list loads.
+  let askedAt = Math.max(0, Number(query.get('t')) || 0);
+  if (asked) streamWatch({
+    anilistId: Number(id), ep: asked, type: wantType, dubLang: wantDubLang, source: 'anikoto',
+    fresh: askedAt > 20, ms: askedAt > 20 ? 30000 : undefined,
   }).catch(() => {});
 
   // Leaving the page stops the player and drops any stream still resolving.
@@ -42,12 +46,6 @@ export async function watch(root, { params: [id], query, alive }) {
   let a = await api(`/anime/${id}`);
   const srcP = sourceEpisodes(a);
   let schedule = [];
-  const asked = Number(query.get('ep'));
-  // A position is never guessed here: the title's own page offers the resume
-  // explicitly ("Continue Episode 12 at 8:42"), and only that button carries
-  // one. Everything else - the Watch button, a deep link, the next episode -
-  // starts the episode from its beginning.
-  let askedAt = Math.max(0, Number(query.get('t')) || 0);
   // Start playback from the catalogue's own episode list immediately. The
   // streaming server's episode names and thumbnails arrive in parallel and
   // are merged into the list afterwards, so naming a long show never delays
@@ -427,7 +425,8 @@ export async function watch(root, { params: [id], query, alive }) {
   async function loadStream(opts = {}) {
     const seq = ++loadSeq;
     const p = ensurePlayer();
-    const keepAt = opts.keepAt ?? (opts.keepTime && p.state.ep === ep.n ? p.video.currentTime : 0);
+    const keepAt = opts.keepAt ?? (opts.keepTime && p.state.ep === ep.n
+      ? p.video.currentTime || p._pending?.resumeAt || 0 : 0);
     if (p.state.ep !== ep.n) p._refreshTally = 0;
     p.releaseStream();
     // On a television the screen is taken before anything else: the watch
@@ -443,9 +442,11 @@ export async function watch(root, { params: [id], query, alive }) {
       if (seq === loadSeq && alive()) p.busyNote('Still looking for a stream…');
     }, 20000);
     p.busyNote('');
+    const resuming = ep.n === asked && askedAt > 20;
     try {
       r = await streamWatch({ anilistId: a.id, ep: ep.n, type, dubLang,
-        source: 'anikoto', avoidServer: opts.avoidServer, fresh: opts.fresh });
+        source: 'anikoto', avoidServer: opts.avoidServer, fresh: opts.fresh,
+        ms: resuming ? 30000 : undefined });
     } catch (err) { lastErr = err; }
     clearTimeout(waiting);
     if (seq !== loadSeq || !alive()) return;
@@ -453,6 +454,10 @@ export async function watch(root, { params: [id], query, alive }) {
     if (r?.hlsProxyUrl) await ensureHls();
     if (seq !== loadSeq || !alive()) return;
     source = 'anikoto';
+
+    if (!r && resuming && !opts.fresh && (lastErr?.status === 502 || lastErr?.status === 504 || lastErr instanceof TypeError)) {
+      return loadStream({ ...opts, keepAt, fresh: true });
+    }
 
     // Every source said "not found" for the dub: this episode isn't dubbed
     // yet. Fall back to the sub for this episode only — the preference stays

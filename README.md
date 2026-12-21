@@ -32,6 +32,19 @@ Everything binds to loopback. The AniList application secret never ships in an
 installer or APK; sign-in uses an authorization code and a small exchange
 service.
 
+### Upscaler
+
+Open the gear in the video player and choose **Upscaler**.
+The setting starts off and is saved on the device. **Auto** uses the source
+resolution and available hardware information to choose a starting preset.
+During playback it checks GPU timing, pending frames and dropped frames.
+It can lower the preset or return to original video if playback falls behind.
+
+**Light** runs the smaller 2× model. **Balanced** adds denoising and
+**High** restores detail before upscaling. These modes run locally on WebGL2
+for sources up to 1080p. They do not change the stream bitrate. External
+embedded players and picture-in-picture use the original video.
+
 ## Apps
 
 | Platform | Package | Source |
@@ -40,7 +53,7 @@ service.
 | Android phone/tablet | `Koma-<version>-phone.apk` | [`android/`](android/README.md) |
 | Android TV | `Koma-<version>-tv.apk` | [`android/`](android/README.md) |
 
-The current release is **1.12.3**. All three apps check GitHub's latest release,
+The current release is **1.12.4**. All three apps check GitHub's latest release,
 verify the `sha256:` digest, and ask before installing.
 
 ## Architecture

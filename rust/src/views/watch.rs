@@ -125,11 +125,17 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
     let mut previous_retry = use_signal(|| 0_u32);
     let stream_request = use_resource(move || {
         let key = (current_episode(), audio(), stream_retry());
-        let fresh = *previous_retry.peek() != key.2;
-        if fresh { previous_retry.set(key.2); }
+        let request = if *previous_retry.peek() != key.2 {
+            previous_retry.set(key.2);
+            StreamRequest::Retry
+        } else if *initial_load.peek() && key.0 == episode && resume_position(at) > 0.0 {
+            StreamRequest::Resume
+        } else {
+            StreamRequest::Normal
+        };
         async move {
             if key.0 == 0 { return None; }
-            let result = resolve_stream(context.api, anime_id, key.0, &key.1, fresh).await;
+            let result = resolve_stream(context.api, anime_id, key.0, &key.1, request).await;
             Some((key, result))
         }
     });
@@ -149,7 +155,7 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
         async move {
             if let Some(n) = target {
                 tokio::time::sleep(Duration::from_millis(350)).await;
-                let _ = resolve_stream(context.api, anime_id, n, &kind, false).await;
+                let _ = resolve_stream(context.api, anime_id, n, &kind, StreamRequest::Normal).await;
             }
         }
     });
@@ -229,6 +235,7 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
     });
 
     use_effect(move || {
+        document::eval(include_str!("../../../public/js/upscaler.js"));
         document::eval(include_str!("../../assets/hls-bridge.js"));
         context.update_saved(|saved| {
             saved.continue_hidden.remove(&anime_id);
@@ -312,6 +319,7 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
             "muted": *muted.peek(),
             "speed": *speed.peek(),
             "quality": *quality.peek(),
+            "upscale": saved.upscale,
             "picture": saved.picture,
         });
         player.started.set(false);
@@ -1018,6 +1026,24 @@ fn PlayerMenu(
                 }
             }
             div { class: "kp-sec",
+                h5 { "Upscaler" }
+                for (value, label) in [
+                    ("off", "Off"), ("auto", "Auto · Optimize for device"),
+                    ("light", "Light · 2×"), ("balanced", "Balanced · 2× denoise"),
+                    ("high", "High · 2× restore"),
+                ] {
+                    MenuRadio {
+                        checked: settings.upscale == value,
+                        label: label,
+                        onclick: move |_| {
+                            context.update_saved(|saved| saved.settings.upscale = value.into());
+                            media_command(&format!("upscale('{value}')"));
+                            menu_open.set(false);
+                        }
+                    }
+                }
+            }
+            div { class: "kp-sec",
                 h5 { "Subtitles" }
                 button {r#type:"button",role:"menuitem",onclick:move |_|{menu_open.set(false);search_subtitles.set(true);},"Find on OpenSubtitles"}
                 MenuRadio { checked: !captions(), label: "Off", onclick: move |_| { captions.set(false); context.update_saved(|saved| saved.settings.captions = false); selected_subtitle.set(-1); media_command("selectSubtitle(-1)"); menu_open.set(false); } }
@@ -1279,22 +1305,39 @@ fn subtitle_tracks(data: &Value, api: &ApiClient) -> Vec<SubtitleTrack> {
         .collect()
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum StreamRequest {
+    Normal,
+    Resume,
+    Retry,
+}
+
 async fn resolve_stream(
     api: &ApiClient,
     anime_id: i64,
     episode: u32,
     kind: &str,
-    fresh: bool,
+    request: StreamRequest,
 ) -> Result<ResolvedStream, ApiError> {
     let mut path = format!(
         "/api/stream/watch?source=anikoto&fallback=animeheaven&anilistId={anime_id}&ep={episode}&type={kind}"
     );
     if kind == "dub" { path.push_str("&dubLang=en"); }
-    if fresh { path.push_str("&fresh=1"); }
-    match api.get_with_deadline(&path, Duration::from_secs(60)).await {
+    if request != StreamRequest::Normal { path.push_str("&fresh=1"); }
+    // Leave room for a cold local server to recover within the original minute.
+    let resume = request == StreamRequest::Resume;
+    let wait = Duration::from_secs(if resume { 30 } else { 60 });
+    let mut result = api.get_with_deadline(&path, wait).await;
+    if resume && result.as_ref().is_err_and(|e| matches!(e.status,
+        None | Some(StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT)
+    )) {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        result = api.get_with_deadline(&path, wait - Duration::from_millis(500)).await;
+    }
+    match result {
         Ok(data) => Ok(ResolvedStream { data, audio: kind.into() }),
         Err(error) if kind == "dub" && error.status == Some(StatusCode::NOT_FOUND) => {
-            Box::pin(resolve_stream(api, anime_id, episode, "sub", fresh)).await
+            Box::pin(resolve_stream(api, anime_id, episode, "sub", request)).await
         }
         Err(error) => Err(error),
     }
@@ -1581,6 +1624,29 @@ mod tests {
         assert_eq!(saved.library.get(&7).unwrap().progress, 2);
         update_watched(&mut saved, 7, 2, true);
         assert_eq!(saved.watched.get(&7).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn resume_retries_a_cold_server_with_the_same_episode_and_fresh_link() {
+        use std::io::{BufRead, BufReader, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let api = ApiClient::new(format!("http://{}", server.local_addr().unwrap()));
+        let worker = std::thread::spawn(move || {
+            for status in ["503 Service Unavailable", "200 OK"] {
+                let (mut socket, _) = server.accept().unwrap();
+                let mut lines = BufReader::new(&socket).lines().map_while(Result::ok);
+                let request = lines.next().unwrap();
+                assert!(request.contains("anilistId=42&ep=7&type=sub&fresh=1 "));
+                for line in lines { if line.is_empty() { break; } }
+                let body = r#"{"hlsProxyUrl":"/fixture.m3u8"}"#;
+                write!(socket, "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        let stream = tokio::runtime::Builder::new_current_thread()
+            .enable_all().build().unwrap()
+            .block_on(resolve_stream(&api, 42, 7, "sub", StreamRequest::Resume)).unwrap();
+        worker.join().unwrap();
+        assert_eq!(stream.data["hlsProxyUrl"], "/fixture.m3u8");
     }
 
     #[test]

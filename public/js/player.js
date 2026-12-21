@@ -3,11 +3,12 @@
 // fullscreen and playback carry straight into the next episode.
 import { $, $$, esc, icon } from './ui.js';
 import { profileKey } from './profiles.js';
+import './upscaler.js';
 
 const PREFS_KEY = profileKey('koma.player');
 const DEFAULT_PREFS = {
   autoNext: true, autoSeason: false, skipIntro: false, skipOutro: false, autoplay: true, speed: 1, volume: 1, muted: false,
-  cc: null, quality: null, ccLang: null, picture: null,
+  cc: null, quality: null, ccLang: null, picture: null, upscale: 'off',
   ccSize: 'medium', ccFont: 'sans', ccCustomFont: '', ccColor: 'white', ccBackground: 'dim', ccEdge: 'shadow', ccWeight: '500', ccPosition: 'bottom',
 };
 const prefs = (() => {
@@ -257,6 +258,7 @@ export class Player {
     this._ccSelected = '';  // an exact release, when the viewer picked one
     this._cueOriginal = new WeakMap();
 
+    this.upscaler = new KomaUpscaler(this.video, '/js/lib/upscale-renderer.js');
     this.video.volume = prefs.volume;
     this.video.muted = prefs.muted;
     this.video.defaultPlaybackRate = this.video.playbackRate = prefs.speed;
@@ -589,10 +591,13 @@ export class Player {
     // takes every text track off the list, so tracks added before it are
     // wiped — and the caption that should have been showing never is.
     this.setCC(subtitles, type);
+    this.upscaler.setMode(prefs.upscale);
     const pending = this._pending = { src, mode, subtitles, resumeAt, type, dubLang, resumeAsk, epTitle, poster, intro, outro, nextLabel };
 
+    const resumeNow = !ask && resumeAt > 20;
     if (mode === 'hls' && window.Hls && Hls.isSupported()) {
       this.hls = new Hls({
+        startPosition: resumeNow ? resumeAt : -1,
         enableWorker: true, lowLatencyMode: false, backBufferLength: 90, abrEwmaDefaultEstimate: 3e6,
         maxBufferLength: 30, maxMaxBufferLength: 90, capLevelToPlayerSize: false,
         manifestLoadingMaxRetry: 4, manifestLoadingRetryDelay: 800, manifestLoadingMaxRetryTimeout: 8000,
@@ -629,8 +634,8 @@ export class Player {
     }
 
     this.spinner(true);
-    if (!ask && resumeAt > 20) {
-      const seek = () => { try { if (this._pending === pending) v.currentTime = pending.resumeAt; } catch { /* not yet */ } };
+    if (!this.hls && resumeNow) {
+      const seek = () => { if (this._pending === pending) this.seekTo(pending.resumeAt); };
       v.addEventListener('loadedmetadata', seek, { once: true });
     }
     // Autoplay the episode straight away — browsers allow this once the page
@@ -685,6 +690,7 @@ export class Player {
   // Stop downloading immediately while the next episode resolves. Keep the
   // same controls, fullscreen surface, and remote focus throughout the swap.
   releaseStream() {
+    this.upscaler.destroy();
     this.state.advancing = true;
     this.state.started = false;
     this._pending = null;
@@ -1639,6 +1645,10 @@ export class Player {
     const picture = sec('Picture', opt('picture', 'fill', pictureMode(), 'Fit to the screen') + opt('picture', 'whole', pictureMode(), 'The whole frame'));
     return ''
       + quality
+      + sec('Upscaler', [
+        ['off', 'Off'], ['auto', 'Auto · Optimize for device'], ['light', 'Light · 2×'],
+        ['balanced', 'Balanced · 2× denoise'], ['high', 'High · 2× restore'],
+      ].map(([value, label]) => opt('upscale', value, prefs.upscale, label)).join(''))
       + subs
       + picture
       + sec('Speed', speeds)
@@ -1659,6 +1669,13 @@ export class Player {
     const t = e.target.closest('[data-set]');
     if (!t) return;
     const { set } = t.dataset;
+    if (set === 'upscale') {
+      setPref('upscale', t.dataset.val);
+      this.toggleMenu(false);
+      this.upscaler.setMode(prefs.upscale);
+      if (prefs.upscale === 'off') this.toastState('Upscaler · Off');
+      return;
+    }
     if (set === 'quality') {
       const h = t.dataset.val === 'auto' ? null : Number(t.dataset.val);
       if (this.hls) {

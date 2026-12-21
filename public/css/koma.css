@@ -1276,6 +1276,19 @@ html.android:not(.tv) .settings-modal input, html.android:not(.tv) .settings-mod
    box exactly - that is what puts the show edge to edge on the display. */
 .kplayer.kp-fill video { object-fit: fill; }
 .kplayer.kp-whole .kp-ambient { opacity: 1; }
+.kp-upscale { position: absolute; z-index: 1; pointer-events: none; overflow: hidden; }
+.kp-upscale canvas { width: 100%; height: 100%; display: block; }
+.kp-upscale > div { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 7%; text-align: center; white-space: pre-line; }
+.kplayer:not(.idle) .kp-upscale > div { padding-bottom: max(7%, 86px); }
+html.tv .kplayer:not(.idle) .kp-upscale > div { padding-bottom: max(7%, 124px); }
+@media (max-width: 700px) {
+  .kplayer:not(.is-full):not(:fullscreen) .kp-upscale > div { padding-bottom: 5%; }
+}
+.kp-upscale > div > div { width: 100%; padding-inline: 4%; }
+.kp-upscale > div > div[style] { position: absolute; }
+.kp-upscale span { background: var(--cc-background, rgba(0,0,0,.55)); color: var(--cc-color, #fff); font-family: var(--cc-font, var(--font)); font-size: var(--cc-size, 18px); font-weight: var(--cc-weight, 500); line-height: 1.35; text-shadow: var(--cc-edge, 0 1px 3px rgba(0,0,0,.9)); }
+html.tv .kp-upscale span { font-size: calc(var(--cc-size, 18px) * 1.5); }
+.kp-upscale-note { pointer-events: none; text-align: center; }
 .kplayer.idle { cursor: none; }
 .kp-shade { position: absolute; z-index: 2; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, .65), transparent 22%, transparent 60%, rgba(0, 0, 0, .82)); opacity: 0; transition: opacity .2s var(--ease); pointer-events: none; }
 .kplayer.playing:not(.idle) .kp-shade, .kplayer:not(.playing) .kp-shade { opacity: 1; }

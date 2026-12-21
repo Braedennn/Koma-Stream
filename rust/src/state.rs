@@ -192,6 +192,7 @@ pub struct Settings {
     pub muted: bool,
     pub speed: f64,
     pub quality: Option<u32>,
+    pub upscale: String,
     pub captions: bool,
 }
 
@@ -220,6 +221,7 @@ impl Default for Settings {
             muted: false,
             speed: 1.0,
             quality: None,
+            upscale: "off".into(),
             captions: true,
         }
     }
