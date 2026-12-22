@@ -56,6 +56,7 @@ fn render_home(data: serde_json::Value) -> Element {
         if !spotlight.is_empty() { Hero { items: spotlight } }
         div { class: "rows",
             PersonalRows {}
+            super::LatestRow {}
             if data.get("trending").is_some_and(|value| !value.is_null()) {
                 MediaRow { title: "Trending now", subtitle: "What everyone is watching this week.", items: trending, link: Route::Browse(BrowseOptions::trending()) }
             }

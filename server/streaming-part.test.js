@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { continuedSpecialOffset, entryHoldsPart } from './streaming.js';
+import { continuedSeasonOffset, continuedSpecialOffset, entryHoldsPart, namedLikePart, readFlags } from './streaming.js';
+import { parseTitle } from './part-map.js';
 
 const special = { idMal: 51535, format: 'SPECIAL', episodes: 1 };
 const mergedSpecial = {
@@ -77,4 +78,36 @@ test('Special 1 and specials with their own MAL id keep the direct mapping path'
   const first = { ...special2, title: { english: 'Attack on Titan Final Season THE FINAL CHAPTERS Special 1' } };
   assert.equal(continuedSpecialOffset(first, special1Prequel, mergedSpecial), -1);
   assert.equal(continuedSpecialOffset({ ...special2, idMal: 54959 }, special1Prequel, mergedSpecial), -1);
+});
+
+// Attack on Titan season 3: 12 + 10 episodes, one Anikoto entry of 22 stamped as part 1.
+test('the second part of a season starts after the first in an entry that holds exactly both', () => {
+  const first = { idMal: 35760, format: 'TV', episodes: 12, title: { english: 'Attack on Titan Season 3' } };
+  const second = { idMal: 38524, format: 'TV', episodes: 10, title: { english: 'Attack on Titan Season 3 Part 2' } };
+  const entry = (n, mal = 35760) => Array.from({ length: n }, (_, i) => ({ num: i + 1, mal }));
+  assert.equal(continuedSeasonOffset(second, first, entry(22)), 12);
+  assert.equal(continuedSeasonOffset(second, first, entry(12)), -1);
+  assert.equal(continuedSeasonOffset(second, first, entry(23)), -1);
+  assert.equal(continuedSeasonOffset(second, first, entry(22, 1)), -1);
+  assert.equal(continuedSeasonOffset(second, { ...first, title: { english: 'Attack on Titan Season 2' } }, entry(22)), -1);
+  assert.equal(continuedSeasonOffset(first, second, entry(22)), -1);
+  assert.equal(continuedSeasonOffset(second, first, undefined), -1);
+});
+
+test('an entry found under two names is matched by either, and other parts are not', () => {
+  const rows = [
+    { id: 'part2', title: 'Attack on Titan 3rd Season: Part II' }, { id: 'part1', title: 'Attack on Titan 3rd Season' },
+    { id: 'part2', title: 'Shingeki no Kyojin Season 3: Part II' }, { id: 'part1', title: 'Shingeki no Kyojin 3rd Season' },
+  ];
+  assert.deepEqual(namedLikePart(parseTitle('Attack on Titan Season 3 Part 2'), rows).map(c => c.id), ['part2']);
+});
+
+test('filler and recap numbers come from every page, and a failed page is not the whole list', async () => {
+  const pages = {
+    1: { data: [{ malId: 1 }, { malId: 2, filler: true }], pagination: { hasNextPage: true } },
+    2: { data: [{ malId: 101, recap: true }], pagination: { hasNextPage: false } },
+  };
+  assert.deepEqual(await readFlags(async n => pages[n]), { filler: [2], recap: [101], complete: true });
+  assert.deepEqual(await readFlags(async n => { if (n > 1) throw new Error('down'); return pages[n]; }),
+    { filler: [2], recap: [], complete: false });
 });

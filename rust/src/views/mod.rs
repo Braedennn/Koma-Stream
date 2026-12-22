@@ -1,6 +1,7 @@
 mod anime;
 mod browse;
 mod home;
+mod latest;
 mod library;
 mod manga;
 mod manga_detail;
@@ -16,6 +17,8 @@ pub use anime::AnimeDetails;
 pub use browse::Browse;
 pub use home::Home;
 pub(crate) use home::ContinueCard;
+pub use latest::Latest;
+pub(crate) use latest::{LatestCard, LatestRow};
 pub use library::Library;
 pub use manga::Manga;
 pub use manga_detail::MangaDetails;

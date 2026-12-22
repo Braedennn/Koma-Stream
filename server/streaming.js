@@ -11,8 +11,9 @@ import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gql } from './anilist.js';
 import { withProviders, providerWatch } from './stream-providers.js';
+import { rest as restSite } from './site-limit.js';
 import { AUDIO_LANG, audioLanguageName, chooseAudio, normalizeDubLang, trackLang } from './audio-lang.js';
-import { anikotoCandidates, anikotoEntry, anikotoEpisodes, findProven, generic, heavenSearch, matchOffset, parseTitle, pickPart, samePart, sameSeries, searchTitle } from './part-map.js';
+import { anikotoCandidates, anikotoEntry, anikotoEpisodes, findProven, generic, heavenSearch, matchOffset, parseTitle, pickPart, samePart, searchTitle } from './part-map.js';
 
 import { streamingBase as BASE } from './backend-ports.js';
 // The streaming server's port. It is 3000 unless the app shell had to move it
@@ -424,12 +425,7 @@ async function heavenPart(media, want, count) {
   // Search every title variant, the same as Anikoto, and merge by id.
   const searchTitles = [...new Set([media.title.english, media.title.romaji, media.title.native].filter(Boolean))];
   const batches = await Promise.all(searchTitles.map(title => heavenSearch(searchTitle(title)).catch(() => [])));
-  const candidates = [...new Map(batches.flat().map(c => [c.id, c])).values()];
-  if (!candidates.length) return null;
-
-  const named = candidates
-    .map(c => ({ ...c, parsed: parseTitle(c.title) }))
-    .filter(c => sameSeries(want.series, c.parsed.series));
+  const named = namedLikePart(want, batches.flat());
   if (!named.length) return null;
 
   const checked = await Promise.all(named.map(async c => {
@@ -438,12 +434,13 @@ async function heavenPart(media, want, count) {
   }));
 
   // The part holds as many episodes as the episode list says.
-  const sized = count ? checked.filter(c => c.count === count) : checked;
-  if (!sized.length) return null;
-  // Of those, the one that names our part is ours.
-  const same = sized.filter(c => samePart(want, c.parsed));
-  if (!same.length) return null;
-  return same[0];
+  return (count ? checked.find(c => c.count === count) : checked[0]) || null;
+}
+
+/** The entries that name our part. One entry comes back under its English and
+ *  its Japanese name, so the names are compared before duplicates are dropped. */
+export function namedLikePart(want, rows) {
+  return [...new Map(rows.filter(c => samePart(want, parseTitle(c.title))).map(c => [c.id, c])).values()];
 }
 
 /** Formats that AniList gives one episode of their own (a film, a special). */
@@ -477,6 +474,39 @@ export function continuedSpecialOffset(media, prequel, entry) {
   if (!entry?.proven || entry.episodes?.length !== ordinal) return -1;
   if (Number(entry.episodes[0]?.mal) !== Number(prequel.idMal)) return -1;
   return ordinal - 1;
+}
+
+/**
+ * Where a later part of a season starts inside the previous part's entry, or -1.
+ *
+ * Anikoto can hold a split season in one entry, with every episode stamped as
+ * the first part. The entry is only used when both titles name the same season
+ * and it is exactly as long as the two parts together.
+ */
+export function continuedSeasonOffset(media, prequel, episodes) {
+  const mine = parseTitle(media?.title?.english || media?.title?.romaji);
+  const before = parseTitle(prequel?.title?.english || prequel?.title?.romaji);
+  const count = Number(media?.episodes) || 0;
+  const start = Number(prequel?.episodes) || 0;
+  if (!count || !start || !prequel.idMal || mine.part !== 2 || (before.part ?? 1) !== 1) return -1;
+  if (!samePart({ ...mine, part: null }, { ...before, part: null })) return -1;
+  if (episodes?.length !== start + count) return -1;
+  return episodes.every((e, i) => Number(e.num) === i + 1 && Number(e.mal) === Number(prequel.idMal)) ? start : -1;
+}
+
+/** The previous part's entry when it holds our part too. `own` is the entry already read. */
+async function continuedSeasonPart(media, own) {
+  if (parseTitle(media.title.english || media.title.romaji).part !== 2) return null;
+  const prequel = (media.relations?.edges || []).find(e =>
+    e.relationType === 'PREQUEL' && e.node?.type === 'ANIME' && e.node.format === media.format)?.node;
+  if (!prequel?.idMal) return null;
+  let entry = own;
+  if (continuedSeasonOffset(media, prequel, entry?.episodes) < 0) {
+    entry = await ourPart(prequel, parseTitle(prequel.title?.english || prequel.title?.romaji), prequel.episodes);
+  }
+  const offset = continuedSeasonOffset(media, prequel, entry?.episodes);
+  if (offset < 0) return null;
+  return { slug: entry.slug, offset, episodes: entry.episodes.slice(offset).map((e, i) => ({ num: i + 1, title: e.title })) };
 }
 
 /** Resolve a numbered special whose absent MAL id would otherwise trust any upstream title match. */
@@ -593,6 +623,10 @@ async function buildPlan(anilistId) {
 
   const anik = await upstreamJson('/episodes', `?anilistId=${anilistId}&source=anikoto`, null, 60000).catch(() => null);
   const entry = anik?.data;
+  // Anikoto asked for a break. Leave it alone here too, and do not keep a plan
+  // that was made without it.
+  const resting = anik?.status === 429;
+  if (resting) restSite('anikoto.net', anik.retryAfter);
   // The episodes AniVault already fetched carry their source number and MAL
   // stamp in their id ("slug::num::ids::mal::timestamp"), so the entry can be
   // checked without fetching the Anikoto page a second time. Only when the
@@ -648,7 +682,8 @@ async function buildPlan(anilistId) {
 
   // The entry belongs to another part - or the streaming server has no entry
   // for this show at all. Find the ones that hold ours.
-  const mine = await ourPart(media, want, count);
+  const later = await continuedSeasonPart(media, own);
+  const mine = later || await ourPart(media, want, count);
   // Our part's episode titles, from whoever names them the same way the sites
   // do - the site's own entry first, then the episode list the database has.
   // The naming lookup runs in the background so it never holds up playback.
@@ -665,13 +700,15 @@ async function buildPlan(anilistId) {
   // episodes is not this part, and playing it would leave the rest missing.
   // A merged entry is also valid for a one-episode special when its first
   // episode carries this special's MAL id (see entryHoldsPart).
-  if (entryHoldsPart(media, mine)) {
+  if (later) {
+    options.push({ source: 'anikoto', anikotoId: later.slug, siteId: later.slug, offset: later.offset });
+  } else if (entryHoldsPart(media, mine)) {
     options.push({ source: 'anikoto', anikotoId: mine.slug, siteId: mine.slug, offset: 0 });
   }
 
   // The entry the streaming server found may still hold the whole season -
   // then our part starts further in.
-  if (siteTitles.length && entry?.episodes?.length) {
+  if (!later && siteTitles.length && entry?.episodes?.length) {
     const offset = matchOffset(siteTitles, entry.episodes);
     if (offset >= 0) options.push({ source: 'anikoto', siteId: entry?.siteId, offset });
   }
@@ -679,6 +716,7 @@ async function buildPlan(anilistId) {
   const heaven = await heavenPart(media, want, count);
   if (heaven) options.push({ source: 'animeheaven', heavenId: heaven.id, siteId: heaven.id, offset: 0 });
 
+  if (!options.length && resting) return { ok: false, error: entry?.error, busy: anik };
   if (!options.length) {
     // The sites have this part — we know which entry — but the streaming
     // server is serving another part of the show and cannot be pointed at
@@ -693,7 +731,7 @@ async function buildPlan(anilistId) {
         : 'This part of the show could not be found on the streaming sources.') + blocked,
     };
   }
-  return { ok: true, options, episodes: titles, fixed: true };
+  return { ok: true, weak: resting, options, titles, fixed: true };
 }
 
 async function planFor(anilistId) {
@@ -766,6 +804,7 @@ async function resolveWatch(search, req, finished = () => false) {
     // can take minutes - and the viewer cannot wait that long.
     const plan = await firstAnswer(planFor(anilistId), deadline - Date.now(), null);
     if (!plan) return timedOut('The streaming sources took too long to answer from this network.');
+    if (plan.busy) return plan.busy;
     if (!plan.ok) return { status: 404, body: JSON.stringify({ error: plan.error }) };
     options.push(...(plan.options?.length ? plan.options : [{ source: q.get('source') || 'anikoto', offset: 0 }]));
   } else {
@@ -794,10 +833,11 @@ async function resolveWatch(search, req, finished = () => false) {
     if (r.langMismatch) mismatch = mismatch || r;
     // A later sub-only source saying "no dub" must not hide an earlier host
     // failure. One is a temporary playback problem; the other changes audio.
-    if (r.status !== 404 || !last || last.status === 404) last = r;
+    // And a source that only asked for a break keeps the last word: waiting helps.
+    if (last?.status !== 429 && (r.status !== 404 || !last || last.status === 404)) last = r;
     // 404: this source has no such episode. 502: it has one, but the host
-    // refuses to serve it — the next source may still play it.
-    if (r.status !== 404 && r.status !== 502) break;
+    // refuses to serve it — the next source may still play it. 429: it is resting.
+    if (![404, 502, 429].includes(r.status)) break;
   }
   // The sources did not answer in time. That is worth saying plainly, and the
   // sites are asked what was wrong with them - a site that cannot be reached
@@ -1050,7 +1090,46 @@ async function episodeThumbs(search) {
   return { thumbs };
 }
 
+/* ---------- which episodes are filler or a recap ---------- */
+
+const FLAGS_TTL = 6 * 3600e3;
+const flagsCache = new Map(); // anilistId -> { at, job }
+
+/** Read every page of the episode database's list. `getPage(n)` answers one page, or nothing when it failed. */
+export async function readFlags(getPage) {
+  const flags = { filler: [], recap: [], complete: false };
+  for (let page = 1; page <= 30; page++) { // 100 episodes a page, and Koma lists 3000 at most
+    const data = await getPage(page).catch(() => null);
+    if (!Array.isArray(data?.data)) return flags;
+    for (const e of data.data) {
+      const n = Number(e.malId);
+      if (n > 0 && e.filler) flags.filler.push(n);
+      if (n > 0 && e.recap) flags.recap.push(n);
+    }
+    if (!data.pagination?.hasNextPage) break;
+  }
+  flags.complete = true;
+  return flags;
+}
+
+function episodeFlags(anilistId) {
+  const hit = flagsCache.get(anilistId);
+  if (hit && Date.now() - hit.at < FLAGS_TTL) return hit.job;
+  const job = mediaOf(anilistId).catch(() => null).then(media => readFlags(async page => (!media ? null
+    : !media.idMal ? { data: [] }
+      : (await upstreamJson(`/mal/anime/${media.idMal}/episodes`, `?page=${page}`, null, 60000)).data)));
+  if (flagsCache.size >= 128) flagsCache.delete(flagsCache.keys().next().value);
+  flagsCache.set(anilistId, { at: Date.now(), job });
+  // Half a list is still worth showing, but the next visit asks again.
+  job.then(flags => { if (!flags.complete) flagsCache.delete(anilistId); });
+  return job;
+}
+
 export async function proxyJson(req, res, rest, search) {
+  if (rest === '/episode-flags') {
+    const id = new URLSearchParams(search || '').get('anilistId');
+    if (/^\d+$/.test(id || '')) return sendJson(res, 200, JSON.stringify(await episodeFlags(id)));
+  }
   // Pictures for a page of the episode grid: asked for lazily, per page.
   if (rest === '/episode-thumbs' && /(^|[?&])anilistId=/.test(search || '')) {
     const t = await episodeThumbs(search).catch(() => null);
@@ -1082,11 +1161,14 @@ export async function proxyJson(req, res, rest, search) {
     q.set('nocache', '1');
     search = `?${q}`;
   }
-  if (cacheable && !fresh) {
-    const hit = watchCache.get(key);
+  if (cacheable) {
+    const hit = !fresh && watchCache.get(key);
     if (hit && Date.now() - hit.at < WATCH_TTL) return sendJson(res, hit.status, hit.body);
-    if (inflight.has(key)) {
-      const r = await inflight.get(key).catch(() => null);
+    // Pressing Try again repeatedly joins the retry that is already running. It
+    // never joins a normal lookup: that one may answer with the broken link.
+    const running = inflight.get(key);
+    if (running && (!fresh || running.fresh)) {
+      const r = await running.catch(() => null);
       return r ? sendJson(res, r.status, r.body, retryHeaders(r)) : sendJson(res, 503, OFFLINE);
     }
   }
@@ -1095,6 +1177,7 @@ export async function proxyJson(req, res, rest, search) {
     (name, params, signal) => providerWatch(name, params, signal, mediaOf))
     : upstreamJson(rest, search, req, 120000);
   if (cacheable) {
+    job.fresh = fresh;
     inflight.set(key, job);
     // The inflight entry goes when the work is really done. An answer that
     // was sent early - because the viewer stopped waiting - does not end the

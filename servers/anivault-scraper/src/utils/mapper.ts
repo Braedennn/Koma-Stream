@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { anilistClient } from './fetch';
 import { cacheGet, cacheSet } from './cache';
+import { restLeft } from './site-limit';
 import { findAnimeHeavenId } from '../scrapers/animeheaven';
 import { findAnikotoSlug } from '../scrapers/anikoto';
 import { findDesidubSlug } from '../scrapers/desidub';
@@ -81,6 +82,10 @@ const RECHECK_MS = 6 * 60 * 60 * 1000;
 // show unplayable for hours after the block is gone.
 const RECHECK_EMPTY_MS = 5 * 60 * 1000;
 
+// While Anikoto rests, "not on Anikoto" only means it was not asked. Keeping that
+// answer would hide the show's main source for hours.
+const anikotoResting = () => restLeft('anikoto.net') > 0;
+
 /** True when the entry has no source that can actually play anything. */
 function hasNoSource(result: SiteIds) {
   return !result.siteIds.anikoto && !result.siteIds.animeheaven && !result.siteIds.desidub;
@@ -136,7 +141,7 @@ export async function getSiteIds(anilistId: number): Promise<SiteIds | null> {
     // An entry with no source at all is looked for again much sooner: it is
     // often the answer of a network that could not reach the sites.
     const wait = hasNoSource(cached) ? RECHECK_EMPTY_MS : RECHECK_MS;
-    if (Date.now() - (cached.checkedAt || 0) < wait) return cached;
+    if (Date.now() - (cached.checkedAt || 0) < wait || anikotoResting()) return cached;
     cached.checkedAt = Date.now();
     const wasMissingAnimeHeaven = !cached.siteIds.animeheaven;
     const wasMissingAnikoto = !cached.siteIds.anikoto;
@@ -145,6 +150,7 @@ export async function getSiteIds(anilistId: number): Promise<SiteIds | null> {
     if ((wasMissingAnimeHeaven && enriched.siteIds.animeheaven) || (wasMissingAnikoto && enriched.siteIds.anikoto) || (wasMissingDesidub && enriched.siteIds.desidub)) {
       cacheSet(cacheKey, enriched);
     }
+    if (anikotoResting()) enriched.checkedAt = 0;
     return enriched;
   }
 
@@ -181,7 +187,8 @@ export async function getSiteIds(anilistId: number): Promise<SiteIds | null> {
   // The sites are independent, so search them at the same time. DesiDub (slow, rate-limited)
   // isn't awaited: only DesiDub playback needs it, and it lands in the cached result when done.
   result.checkedAt = Date.now();
-  enrichDesidub(result, result.altTitle).catch(() => {});
+  // Not while Anikoto rests: this answer is not kept, so every lookup would search again.
+  if (!anikotoResting()) enrichDesidub(result, result.altTitle).catch(() => {});
   await Promise.all([enrichAnimeHeaven(result, result.altTitle), enrichAnikoto(result, result.altTitle)]);
 
   // If still no zoro ID, try a slug guess (title-anilistId format common on HiAnime clones)
@@ -191,7 +198,7 @@ export async function getSiteIds(anilistId: number): Promise<SiteIds | null> {
     result.siteIds.zoro = `${slug}-${anilistId}`;
   }
 
-  cacheSet(cacheKey, result);
+  if (!anikotoResting()) cacheSet(cacheKey, result);
   return result;
 }
 
@@ -211,7 +218,7 @@ export async function getSiteIdsByMal(malId: number): Promise<SiteIds | null> {
     // An entry with no source at all is looked for again much sooner: it is
     // often the answer of a network that could not reach the sites.
     const wait = hasNoSource(cached) ? RECHECK_EMPTY_MS : RECHECK_MS;
-    if (Date.now() - (cached.checkedAt || 0) < wait) return cached;
+    if (Date.now() - (cached.checkedAt || 0) < wait || anikotoResting()) return cached;
     cached.checkedAt = Date.now();
     const wasMissingAnimeHeaven = !cached.siteIds.animeheaven;
     const wasMissingAnikoto = !cached.siteIds.anikoto;
@@ -220,6 +227,7 @@ export async function getSiteIdsByMal(malId: number): Promise<SiteIds | null> {
     if ((wasMissingAnimeHeaven && enriched.siteIds.animeheaven) || (wasMissingAnikoto && enriched.siteIds.anikoto) || (wasMissingDesidub && enriched.siteIds.desidub)) {
       cacheSet(cacheKey, enriched);
     }
+    if (anikotoResting()) enriched.checkedAt = 0;
     return enriched;
   }
 
@@ -242,10 +250,11 @@ export async function getSiteIdsByMal(malId: number): Promise<SiteIds | null> {
   };
 
   result.checkedAt = Date.now();
-  enrichDesidub(result, result.altTitle).catch(() => {});
+  // Not while Anikoto rests: this answer is not kept, so every lookup would search again.
+  if (!anikotoResting()) enrichDesidub(result, result.altTitle).catch(() => {});
   await Promise.all([enrichAnimeHeaven(result, result.altTitle), enrichAnikoto(result, result.altTitle)]);
 
-  cacheSet(cacheKey, result);
+  if (!anikotoResting()) cacheSet(cacheKey, result);
   return result;
 }
 

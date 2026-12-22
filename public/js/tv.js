@@ -974,6 +974,7 @@ addEventListener('koma:shelf', syncLibraryButtons);
 const RAIL_ITEMS = [
   { href: '/', icon: 'home', label: 'Home' },
   { href: '/browse', icon: 'grid', label: 'Browse' },
+  { href: '/latest', icon: 'clock', label: 'Latest' },
   { href: '/manga', icon: 'book', label: 'Manga' },
   { href: '/schedule', icon: 'calendar', label: 'Schedule' },
   { href: '/browse?sort=TRENDING_DESC', icon: 'fire', label: 'Trending' },

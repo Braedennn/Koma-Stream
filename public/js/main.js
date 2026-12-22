@@ -11,6 +11,7 @@ import { manga } from './views/manga.js';
 import { mangaDetail } from './views/manga-detail.js';
 import { mangaReader } from './views/manga-reader.js';
 import { schedule } from './views/schedule.js';
+import { latest } from './views/latest.js';
 import { list } from './views/list.js';
 import { stats } from './views/stats.js';
 import { notFound } from './views/notfound.js';
@@ -115,6 +116,7 @@ const routes = [
   [/^\/manga\/?$/, manga],
   [/^\/read\/([A-Za-z0-9_-]{1,80})\/?$/i, mangaReader],
   [/^\/schedule\/?$/, schedule],
+  [/^\/latest\/?$/, latest],
   [/^\/list\/?$/, list],
   [/^\/stats\/?$/, stats],
   [/^\/auth\/(anilist|myanimelist)\/?$/, authAccount],

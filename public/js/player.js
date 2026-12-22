@@ -4,10 +4,11 @@
 import { $, $$, esc, icon } from './ui.js';
 import { profileKey } from './profiles.js';
 import './upscaler.js';
+import './night-audio.js';
 
 const PREFS_KEY = profileKey('koma.player');
 const DEFAULT_PREFS = {
-  autoNext: true, autoSeason: false, skipIntro: false, skipOutro: false, autoplay: true, speed: 1, volume: 1, muted: false,
+  autoNext: true, autoSeason: false, skipIntro: false, skipOutro: false, skipFiller: false, nightMode: false, autoplay: true, speed: 1, volume: 1, muted: false,
   cc: null, quality: null, ccLang: null, picture: null, upscale: 'off',
   ccSize: 'medium', ccFont: 'sans', ccCustomFont: '', ccColor: 'white', ccBackground: 'dim', ccEdge: 'shadow', ccWeight: '500', ccPosition: 'bottom',
 };
@@ -259,6 +260,8 @@ export class Player {
     this._cueOriginal = new WeakMap();
 
     this.upscaler = new KomaUpscaler(this.video, '/js/lib/upscale-renderer.js');
+    this.night = new KomaNightAudio(this.video);
+    this.night.set(prefs.nightMode);
     this.video.volume = prefs.volume;
     this.video.muted = prefs.muted;
     this.video.defaultPlaybackRate = this.video.playbackRate = prefs.speed;
@@ -1303,6 +1306,7 @@ export class Player {
       if (e.detail.key?.startsWith('cc') && !['cc', 'ccLang'].includes(e.detail.key)) this.applyCCStyle();
       // How the picture sits on the screen changed: the picture follows.
       if (e.detail.key === 'picture') this.layoutPicture();
+      if (e.detail.key === 'nightMode') this.night.set(prefs.nightMode);
     });
 
     // save progress on unload
@@ -1643,6 +1647,10 @@ export class Player {
     // around it. A four-by-three episode on a wide screen cannot be both -
     // this is the choice between them.
     const picture = sec('Picture', opt('picture', 'fill', pictureMode(), 'Fit to the screen') + opt('picture', 'whole', pictureMode(), 'The whole frame'));
+    // ponytail: the next 50 episodes, over 16 hours. Add a number field if anyone sleeps longer.
+    const { at = 0, episodes = [] } = this.hooks.sleepTimer?.() || {};
+    const sleep = episodes.length ? sec('Sleep timer', opt('sleep', 0, at, 'Off')
+      + episodes.slice(0, 50).map((n, i) => opt('sleep', n, at, `After episode ${n}${i ? '' : ' (this one)'}`)).join('')) : '';
     return ''
       + quality
       + sec('Upscaler', [
@@ -1657,7 +1665,10 @@ export class Player {
         + `<label class="kp-toggle"><input type="checkbox" data-set="autoNext"${prefs.autoNext ? ' checked' : ''}><span class="knob"></span>Autoplay next episode</label>`
         + `<label class="kp-toggle"><input type="checkbox" data-set="autoSeason"${prefs.autoSeason ? ' checked' : ''}><span class="knob"></span>Autoplay next season / movie</label>`
         + `<label class="kp-toggle"><input type="checkbox" data-set="skipIntro"${prefs.skipIntro ? ' checked' : ''}><span class="knob"></span>Auto-skip intro</label>`
-        + `<label class="kp-toggle"><input type="checkbox" data-set="skipOutro"${prefs.skipOutro ? ' checked' : ''}><span class="knob"></span>Auto-skip outro</label>`);
+        + `<label class="kp-toggle"><input type="checkbox" data-set="skipOutro"${prefs.skipOutro ? ' checked' : ''}><span class="knob"></span>Auto-skip outro</label>`
+        + `<label class="kp-toggle"><input type="checkbox" data-set="skipFiller"${prefs.skipFiller ? ' checked' : ''}><span class="knob"></span>Skip filler episodes</label>`
+        + `<label class="kp-toggle"><input type="checkbox" data-set="nightMode"${prefs.nightMode ? ' checked' : ''}><span class="knob"></span>Night mode sound</label>`)
+      + sleep;
   }
 
   onMenuClick(e) {
@@ -1717,6 +1728,14 @@ export class Player {
       this.toastState(mode === 'fill' ? 'The picture is fitted to the screen' : 'The whole frame, with the artwork around it');
       return;
     }
-    if (set === 'autoplay' || set === 'autoNext' || set === 'autoSeason' || set === 'skipIntro' || set === 'skipOutro') setPref(set, t.checked);
+    if (set === 'sleep') {
+      const n = Number(t.dataset.val);
+      this.hooks.onSleep?.(n);
+      this.toggleMenu(false);
+      this.toastState(n ? `Sleep timer · Stops after episode ${n}` : 'Sleep timer · Off');
+      if (!this.el.next.hidden) this.showNextCard(); // a countdown already running follows the new choice
+      return;
+    }
+    if (['autoplay', 'autoNext', 'autoSeason', 'skipIntro', 'skipOutro', 'skipFiller', 'nightMode'].includes(set)) setPref(set, t.checked);
   }
 }

@@ -56,6 +56,18 @@ export function sourceEpisodes(a) {
   return sourceEps.get(id);
 }
 
+/** Which episodes are filler or a recap. A long show takes the server a while, so nothing waits for this. */
+const flagsOf = new Map();
+export function episodeFlags(id) {
+  if (!flagsOf.has(id)) {
+    flagsOf.set(id, fetch(`/api/stream/episode-flags?anilistId=${id}`).then(r => r.json()).catch(() => ({})).then(d => {
+      if (!d.complete) flagsOf.delete(id);
+      return { filler: new Set(d.filler), recap: new Set(d.recap) };
+    }));
+  }
+  return flagsOf.get(id);
+}
+
 /**
  * The seasons around a title, in watch order: follows AniList's PREQUEL/SEQUEL links both ways.
  * Only TV, TV short and web (ONA) entries count as seasons. OVAs, specials, movies and music are

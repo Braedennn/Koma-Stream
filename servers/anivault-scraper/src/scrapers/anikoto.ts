@@ -1,9 +1,9 @@
 import * as cheerio from 'cheerio';
-import axios from 'axios';
+import baseAxios from 'axios';
 import { inspect } from 'util';
 import * as crypto from 'crypto';
 import * as vm from 'vm';
-import { makeClient, makeAjaxClient } from '../utils/fetch';
+import { limited, makeClient, makeAjaxClient } from '../utils/fetch';
 import { cacheGet, cacheSet } from '../utils/cache';
 
 // ══════════════════════════════════════════════════════════════
@@ -17,8 +17,9 @@ import { cacheGet, cacheSet } from '../utils/cache';
 // ══════════════════════════════════════════════════════════════
 
 const BASE = 'https://anikoto.net';
-const http = makeClient(BASE, BASE + '/');
-const ajax = makeAjaxClient(BASE, BASE + '/');
+const http = limited(makeClient(BASE, BASE + '/'), true);
+const ajax = limited(makeAjaxClient(BASE, BASE + '/'), true);
+const axios = limited(baseAxios.create()); // the video hosts
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';

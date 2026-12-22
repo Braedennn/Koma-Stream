@@ -81,6 +81,7 @@ pub fn Navigation() -> Element {
             nav { class: "nav", aria_label: "Main",
                 NavLink { route: Route::Home, label: "Home", active: matches!(route, Route::Home) }
                 NavLink { route: Route::Browse(BrowseOptions::default()), label: "Browse", active: browse_active(&route, false) }
+                NavLink { route: Route::Latest, label: "Latest", active: matches!(route, Route::Latest) }
                 NavLink { route: Route::Manga, label: "Manga", active: matches!(route, Route::Manga | Route::MangaDetail(_) | Route::Reader(_)) }
                 NavLink { route: Route::Schedule, label: "Schedule", active: matches!(route, Route::Schedule) }
                 NavLink { route: Route::Browse(BrowseOptions::trending()), label: "Trending", active: browse_active(&route, true) }
@@ -349,6 +350,7 @@ pub fn TvNavigation() -> Element {
             }, Icon { name: "search" }, span { "Search" } }
             TvLink { route: Route::Home, icon: "home", label: "Home", active: matches!(route, Route::Home) }
             TvLink { route: Route::Browse(BrowseOptions::default()), icon: "grid", label: "Browse", active: browse_active(&route, false) }
+            TvLink { route: Route::Latest, icon: "clock", label: "Latest", active: matches!(route, Route::Latest) }
             TvLink { route: Route::Manga, icon: "book", label: "Manga", active: matches!(route, Route::Manga | Route::MangaDetail(_) | Route::Reader(_)) }
             TvLink { route: Route::Schedule, icon: "calendar", label: "Schedule", active: matches!(route, Route::Schedule) }
             TvLink { route: Route::Browse(BrowseOptions::trending()), icon: "fire", label: "Trending", active: browse_active(&route, true) }
@@ -382,6 +384,7 @@ pub fn MenuDialog() -> Element {
             nav { class: "menu-nav", aria_label: "Main",
                 MenuLink { route: Route::Home, icon: "home", label: "Home", active: matches!(route, Route::Home) }
                 MenuLink { route: Route::Browse(BrowseOptions::default()), icon: "grid", label: "Browse", active: browse_active(&route, false) }
+                MenuLink { route: Route::Latest, icon: "clock", label: "Latest", active: matches!(route, Route::Latest) }
                 MenuLink { route: Route::Manga, icon: "book", label: "Manga", active: matches!(route, Route::Manga | Route::MangaDetail(_) | Route::Reader(_)) }
                 MenuLink { route: Route::Schedule, icon: "calendar", label: "Schedule", active: matches!(route, Route::Schedule) }
                 MenuLink { route: Route::Browse(BrowseOptions::trending()), icon: "fire", label: "Trending", active: browse_active(&route, true) }
@@ -416,6 +419,7 @@ pub fn Footer() -> Element {
                     FooterLink { route: Route::Browse(BrowseOptions::trending()), label: "Trending" }
                     FooterLink { route: Route::Browse(BrowseOptions::top_rated()), label: "Top rated" }
                     FooterLink { route: Route::Browse(BrowseOptions { status: "RELEASING".into(), ..BrowseOptions::default() }), label: "Airing now" }
+                    FooterLink { route: Route::Latest, label: "Latest releases" }
                     FooterLink { route: Route::Schedule, label: "Schedule" }
                 }
             }
@@ -478,7 +482,7 @@ pub fn SkeletonRow() -> Element {
 }
 
 #[component]
-fn SkeletonCard() -> Element {
+pub fn SkeletonCard() -> Element {
     rsx! { div { class: "card", aria_hidden: "true", div { class: "sk sk-poster" }, div { class: "sk sk-line" }, div { class: "sk sk-line short" } } }
 }
 
@@ -524,7 +528,7 @@ pub fn MediaCard(
             })
         })
         .unwrap_or(0);
-    let destination = if progress && !context.television {
+    let destination = if (progress || resume.is_some()) && !context.television {
         Route::Watch {
             anime_id: id,
             episode: resume.map_or(seen + 1, |r| r.0),
@@ -703,6 +707,8 @@ pub fn MediaRow(
                     for (index, media) in items.into_iter().enumerate() {
                         if continuing {
                             crate::views::ContinueCard { key: "{media.id}", media }
+                        } else if media.latest.is_some() {
+                            crate::views::LatestCard { key: "{media.id}", media }
                         } else if ranked {
                             div { class: "rank-card", key: "{media.id}", span { class: "rank-num", aria_hidden: "true", "{index + 1}" }, MediaCard { media } }
                         } else {

@@ -787,6 +787,8 @@ html.fs-video #app > div { animation: none; transform: none; }
 .ep-item .no { font-weight: 700; color: var(--text-3); font-size: 13.5px; text-align: center; transition: color .14s; }
 .ep-item b { display: block; font-size: 13.5px; font-weight: 550; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ep-item small { color: var(--text-3); font-size: 11.5px; font-weight: 500; }
+/* Filler or recap, in every list of episodes. */
+.ep-kind { display: inline-block; margin-right: 7px; padding: 1px 6px; border: 1px solid currentColor; border-radius: 999px; font-size: 10px; font-style: normal; font-weight: 700; line-height: 1.35; vertical-align: 1px; opacity: .85; }
 .ep-item[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .ep-item[aria-current="true"] .no, .ep-item[aria-current="true"] b { color: var(--accent); }
 .ep-item.later { opacity: .45; }
@@ -1675,12 +1677,15 @@ html.tv .kp-upscale span { font-size: calc(var(--cc-size, 18px) * 1.5); }
   html.in-app .search { width: auto; flex: 1; }
   html.in-app .menu-btn { display: grid; }
 }
-@media (max-width: 860px) {
-  :root { --head-h: 58px; }
+/* A browser tab, tablet or phone on its side: the links need about this much. */
+@media (max-width: 1160px) {
   .nav { display: none; }
   .menu-btn { display: grid; }
-  .top { gap: 10px; }
   .search { width: auto; flex: 1; min-width: 0; }
+}
+@media (max-width: 860px) {
+  :root { --head-h: 58px; }
+  .top { gap: 10px; }
   .kbd { display: none; }
   /* The results span the screen: anchored to the input they would be a narrow
      column that truncates every title. (.top's backdrop-filter makes it the

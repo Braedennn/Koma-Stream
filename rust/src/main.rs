@@ -13,6 +13,10 @@ fn main() {
         Config, LogicalSize, WindowBuilder,
         tao::{event::Event, window::Icon},
     };
+    #[cfg(windows)]
+    if std::env::var_os("KOMA_API_BASE").is_none() && !koma_rust::app::claim_instance() {
+        return;
+    }
     let mut servers = start_servers();
     let resume = koma_rust::resume::current();
     let (width, height) = resume.size.unwrap_or((1440, 900));

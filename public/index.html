@@ -31,6 +31,7 @@
   <nav class="nav" aria-label="Main">
     <a href="/">Home</a>
     <a href="/browse">Browse</a>
+    <a href="/latest">Latest</a>
     <a href="/manga">Manga</a>
     <a href="/schedule">Schedule</a>
     <a href="/browse?sort=TRENDING_DESC">Trending</a>
@@ -78,6 +79,8 @@
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5L12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg>Home</a>
     <a href="/browse">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>Browse</a>
+    <a href="/latest">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Latest</a>
     <a href="/manga">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v16H6.5A2.5 2.5 0 0 0 4 21.5zM20 5.5A2.5 2.5 0 0 0 17.5 3H13v16h4.5a2.5 2.5 0 0 1 2.5 2.5z"/></svg>Manga</a>
     <a href="/schedule">
@@ -273,6 +276,16 @@
         <span class="switch"><input type="checkbox" data-set-pref="skipOutro"><span class="knob"></span></span>
       </label>
       <label class="settings-row">
+        <span>Skip filler episodes</span>
+        <span class="switch"><input type="checkbox" data-set-pref="skipFiller"><span class="knob"></span></span>
+      </label>
+      <p class="settings-note">Koma goes straight to the next story episode. Filler stays in the list with a label, so you can still pick it. The labels come from MyAnimeList.</p>
+      <label class="settings-row">
+        <span>Night mode sound</span>
+        <span class="switch"><input type="checkbox" data-set-pref="nightMode"><span class="knob"></span></span>
+      </label>
+      <p class="settings-note">Loud scenes come down and voices come up, so you can watch late without reaching for the volume.</p>
+      <label class="settings-row">
         <span>Autoplay when you open an episode</span>
         <span class="switch"><input type="checkbox" data-set-pref="autoplay"><span class="knob"></span></span>
       </label>
@@ -402,7 +415,7 @@
   </div>
   <div>
     <h4>Explore</h4>
-    <nav aria-label="Explore"><a href="/browse?sort=TRENDING_DESC">Trending</a><a href="/browse?sort=SCORE_DESC">Top rated</a><a href="/browse?status=RELEASING">Airing now</a><a href="/schedule">Schedule</a></nav>
+    <nav aria-label="Explore"><a href="/browse?sort=TRENDING_DESC">Trending</a><a href="/browse?sort=SCORE_DESC">Top rated</a><a href="/browse?status=RELEASING">Airing now</a><a href="/latest">Latest releases</a><a href="/schedule">Schedule</a></nav>
   </div>
   <div>
     <h4>You</h4>

@@ -57,6 +57,7 @@ export function presenceForRoute(path = location.pathname) {
   if (path === '/manga' || path === '/manga/') return presencePage('Browsing manga');
   if (path.startsWith('/manga/') || path.startsWith('/read/')) return null; // manga views fill this in themselves
   if (path.startsWith('/browse')) return presencePage('Browsing anime');
+  if (path.startsWith('/latest')) return presencePage('Checking the latest releases');
   if (path.startsWith('/schedule')) return presencePage('Checking the schedule');
   if (path.startsWith('/list')) return presencePage('Browsing My list');
   if (path.startsWith('/stats')) return presencePage('Reviewing watch stats');

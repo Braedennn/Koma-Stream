@@ -72,6 +72,7 @@ impl BrowseOptions {
 pub enum Route {
     Home,
     Browse(BrowseOptions),
+    Latest,
     Manga,
     Schedule,
     Library,
@@ -103,6 +104,7 @@ impl Route {
                     format!("/browse?{query}")
                 }
             }
+            Self::Latest => "/latest".into(),
             Self::Manga => "/manga".into(),
             Self::Schedule => "/schedule".into(),
             Self::Library => "/list".into(),
@@ -386,6 +388,7 @@ fn Shell() -> Element {
                 Route::Reader(_) | Route::Manga | Route::MangaDetail(_) => "manga",
                 Route::Browse(_) => "browse",
                 Route::Anime(_) | Route::AnimeTab(_, _) => "anime",
+                Route::Latest => "latest",
                 Route::Schedule => "schedule",
                 Route::Library => "library",
                 Route::Stats => "stats",
@@ -403,6 +406,7 @@ fn Shell() -> Element {
             "manga" => "Reading manga",
             "browse" => "Browsing anime",
             "anime" => "Viewing an anime",
+            "latest" => "Checking the latest releases",
             "schedule" => "Checking the schedule",
             "library" => "In their library",
             "stats" => "Viewing stats",
@@ -432,6 +436,43 @@ fn Shell() -> Element {
             if context.state.read().settings_open { views::SettingsDialog {} }
         }
     }
+}
+
+#[cfg(windows)]
+static SHOW: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// One Koma per user. A window hidden in the tray keeps Koma running, so opening
+/// it again shows that window. A second copy would hold the installed files open
+/// where neither the viewer nor an update can see it.
+#[cfg(windows)]
+pub fn claim_instance() -> bool {
+    use windows_sys::{
+        Win32::{
+            Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError},
+            System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForSingleObject},
+            UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow},
+        },
+        w,
+    };
+    unsafe {
+        let event = CreateEventW(std::ptr::null(), 0, 0, w!("Local\\KomaRustShow"));
+        if event.is_null() {
+            return true;
+        }
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            AllowSetForegroundWindow(ASFW_ANY);
+            SetEvent(event);
+            CloseHandle(event);
+            return false;
+        }
+        let event = event as usize;
+        std::thread::spawn(move || {
+            while WaitForSingleObject(event as _, INFINITE) == 0 {
+                SHOW.notify_one();
+            }
+        });
+    }
+    true
 }
 
 #[cfg(windows)]
@@ -473,6 +514,16 @@ fn use_tray(context: AppContext) {
     desktop::use_muda_event_handler(move |event| tray_action(event.id.as_ref(), &menu_handle));
     let tray_handle = window.clone();
     desktop::use_tray_menu_event_handler(move |event| tray_action(event.id.as_ref(), &tray_handle));
+    let show_handle = window.clone();
+    use_future(move || {
+        let handle = show_handle.clone();
+        async move {
+            loop {
+                SHOW.notified().await;
+                tray_action("koma-open", &handle);
+            }
+        }
+    });
     let hide = use_memo(move || context.state.read().saved.settings.close_to_tray);
     use_effect(move || {
         let enabled = hide() && tray.as_ref().is_some_and(|icon| icon.set_visible(true).is_ok());
@@ -493,6 +544,7 @@ fn render_route(route: Route) -> Element {
         Route::Home => rsx! { views::Home {} },
         Route::Browse(options) => rsx! { views::Browse { key: "{options:?}", options } },
         Route::Manga => rsx! { views::Manga {} },
+        Route::Latest => rsx! { views::Latest {} },
         Route::Schedule => rsx! { views::Schedule {} },
         Route::Library => rsx! { views::Library {} },
         Route::Stats => rsx! { views::Stats {} },

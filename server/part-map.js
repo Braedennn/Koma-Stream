@@ -13,24 +13,36 @@
 //
 // Pure helpers first (they are the rules), then the two small site readers.
 
+import { rest, takeTurn } from './site-limit.js';
+
 const ANIKOTO = 'https://anikoto.net';
 const HEAVEN = 'https://animeheaven.me';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 const cache = new Map(); // url -> { at, text }
+const pending = new Map(); // url -> the request already on its way
 const TTL = 6 * 3600e3;   // a part of a show does not move for hours
 
 async function get(url, { headers = {}, ttl = TTL } = {}) {
   const hit = cache.get(url);
   if (hit && Date.now() - hit.at < ttl) return hit.text;
-  const res = await fetch(url, {
-    headers: { 'User-Agent': UA, Accept: '*/*', ...headers },
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!res.ok) throw new Error(`${url} answered ${res.status}`);
-  const text = await res.text();
-  cache.set(url, { at: Date.now(), text });
-  return text;
+  if (!pending.has(url)) pending.set(url, read(url, headers).finally(() => pending.delete(url)));
+  return pending.get(url);
+}
+
+function read(url, headers) {
+  const host = new URL(url).hostname;
+  return takeTurn(host, async () => {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': UA, Accept: '*/*', ...headers },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (res.status === 429 || res.status === 403) rest(host, res.headers.get('retry-after'));
+    if (!res.ok) throw new Error(`${url} answered ${res.status}`);
+    const text = await res.text();
+    cache.set(url, { at: Date.now(), text });
+    return text;
+  }, seconds => new Error(`${host} asked for a break (${seconds}s left)`));
 }
 
 const entities = t => String(t || '')

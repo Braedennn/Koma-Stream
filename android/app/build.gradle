@@ -70,8 +70,8 @@ if (openSubtitlesConfigFile.exists()) {
 
 // Gradle properties make local test builds possible without editing this file:
 // -PkomaVersionName=1.7.16 -PkomaVersionCode=101
-def appVersionName = providers.gradleProperty('komaVersionName').orElse('1.12.7').get()
-def appVersionCode = providers.gradleProperty('komaVersionCode').map { it.toInteger() }.orElse(11207).get()
+def appVersionName = providers.gradleProperty('komaVersionName').orElse('1.12.8').get()
+def appVersionCode = providers.gradleProperty('komaVersionCode').map { it.toInteger() }.orElse(11208).get()
 
 def parseVersion = { String raw ->
     def match = (raw ?: '').trim() =~ /^[vV]?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/

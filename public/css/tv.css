@@ -169,6 +169,8 @@ html.tv .card-title {
   -webkit-line-clamp: 2;
   text-shadow: 0 1px 14px rgba(0, 0, 0, .95);
 }
+/* Raised, not padded: a clamped name shows its next line through bottom padding. */
+html.tv .card > .card-title { bottom: 34px; padding-bottom: 0; }
 /* The year and the episode count sit under the name, still on the picture. */
 html.tv .card-meta {
   position: absolute;

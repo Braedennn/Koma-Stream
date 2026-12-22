@@ -37,7 +37,7 @@ const TYPES = {
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8',
 };
-const PAGES = /^\/(?:anime\/\d+|watch\/\d+|browse|manga(?:\/[0-9a-f-]{36})?|read\/[A-Za-z0-9_-]{1,80}|schedule|list|auth\/(?:anilist|myanimelist)|join)?\/?$/i;
+const PAGES = /^\/(?:anime\/\d+|watch\/\d+|browse|manga(?:\/[0-9a-f-]{36})?|read\/[A-Za-z0-9_-]{1,80}|latest|schedule|list|stats|auth\/(?:anilist|myanimelist)|join)?\/?$/i;
 const API = [
   [/^\/api\/home$/, api.home],
   [/^\/api\/genres$/, api.genres],
@@ -54,6 +54,7 @@ const API = [
   [/^\/api\/anime\/(\d+)$/, api.anime],
   [/^\/api\/anime\/(\d+)\/episodes$/, api.episodes],
   [/^\/api\/schedule$/, api.schedule],
+  [/^\/api\/latest$/, api.latest],
 ];
 const SECURITY = {
   'X-Content-Type-Options': 'nosniff',

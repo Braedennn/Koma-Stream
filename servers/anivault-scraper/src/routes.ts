@@ -3,6 +3,7 @@ import axios from 'axios';
 import https from 'https';
 import { malToAnilist, getSiteIds, getSiteIdsByMal, searchAnilist, SiteIds } from './utils/mapper';
 import { cacheStats } from './utils/cache';
+import { restLeft } from './utils/site-limit';
 import { resolveEmbed } from './resolvers/megacloud';
 
 import { getHeavenEpisodes, getHeavenServers, getHeavenStream } from './scrapers/animeheaven';
@@ -17,6 +18,16 @@ const router = Router();
 
 const SOURCES = ['animeheaven', 'anikoto', 'desidub'] as const;
 type Source = typeof SOURCES[number];
+
+// A failure while the source site is resting says so, with the time left: the
+// episode is not missing, and the player can try again by itself.
+const SITES: Record<string, [string, string]> = { anikoto: ['Anikoto', 'anikoto.net'], animeheaven: ['AnimeHeaven', 'animeheaven.me'] };
+function sourceFailure(res: Response, source: string, status: number, body: object) {
+  const [name, host] = SITES[source] || ['', ''];
+  const wait = restLeft(host);
+  if (!wait) return res.status(status).json(body);
+  return res.set('Retry-After', String(wait)).status(429).json({ error: `${name} asked Koma to slow down. Try again in ${wait} seconds.` });
+}
 
 /**
  * The source episode that matches a requested number.
@@ -221,10 +232,10 @@ router.get('/episodes', async (req: Request, res: Response) => {
       anikotoId: anikotoId ? String(anikotoId) : undefined,
       desidubId: desidubId ? String(desidubId) : undefined,
     });
-    if (result.error) return res.status(404).json({ error: result.error });
+    if (result.error) return sourceFailure(res, String(source), 404, { error: result.error });
     return res.json({ anilistId: siteIds.anilistId, malId: siteIds.malId, title: siteIds.title, source, siteId: result.siteId, count: result.episodes.length, episodes: result.episodes });
   } catch (e) {
-    return res.status(500).json({ error: String(e) });
+    return sourceFailure(res, String(source), 500, { error: String(e) });
   }
 });
 
@@ -299,10 +310,10 @@ async function watchHandler(req: Request, res: Response) {
       anikotoId: anikotoOverride,
       desidubId: desidubOverride,
     });
-    if (epResult.error) return res.status(404).json({ error: epResult.error });
+    if (epResult.error) return sourceFailure(res, source, 404, { error: epResult.error });
 
     const episode = findEpisode(epResult.episodes, epNum);
-    if (!episode) return res.status(404).json({ error: `Episode ${epNum} not found` });
+    if (!episode) return sourceFailure(res, source, 404, { error: `Episode ${epNum} not found` });
 
     let allServers: any[] = [];
     if (source === 'animeheaven') allServers = await getHeavenServers(episode.id);
@@ -312,7 +323,7 @@ async function watchHandler(req: Request, res: Response) {
     const filtered = type === 'all'
       ? allServers
       : allServers.filter((s: any) => s.type === type);
-    if (!filtered.length) return res.status(404).json({ error: `No ${type} stream available on ${source} for ep ${epNum}` });
+    if (!filtered.length) return sourceFailure(res, source, 404, { error: `No ${type} stream available on ${source} for ep ${epNum}` });
 
     // `strict=1` alongside `server=` restricts to ONLY that server (no
     // fallback to others) — useful for testing a single server in isolation
@@ -353,7 +364,7 @@ async function watchHandler(req: Request, res: Response) {
     }
     if (!embedResult) {
       const msg = strict && preferredServer ? `Server "${preferredServer}" failed to resolve a stream` : 'All servers failed';
-      return res.status(502).json({ error: msg, triedServers: candidates.map((s: any) => s.name) });
+      return sourceFailure(res, source, 502, { error: msg, triedServers: candidates.map((s: any) => s.name) });
     }
 
     if (source === 'animeheaven') {
@@ -463,7 +474,7 @@ async function watchHandler(req: Request, res: Response) {
     });
   } catch (e) {
     console.error(`[/watch/${source}]`, e);
-    return res.status(500).json({ error: 'Stream fetch failed', detail: String(e) });
+    return sourceFailure(res, source, 500, { error: 'Stream fetch failed', detail: String(e) });
   }
 }
 

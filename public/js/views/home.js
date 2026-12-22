@@ -2,7 +2,7 @@ import { api, mediaByIds } from '../api.js';
 import { readJournal, readProgress, remoteContinueMap, shelvedOut, watchedIds, watchedMap, continueHidden } from '../store.js';
 import { continueWatching, watchedShows } from '../continuing.js';
 import { genreWeights, rankCandidates, topGenres } from '../taste.js';
-import { $, airedCount, cap, card, genreTile, hero, initHero, initRails, rankCard, row, setTitle, skRow } from '../ui.js';
+import { $, airedCount, cap, card, genreTile, hero, initHero, initRails, latestNote, rankCard, row, setTitle, skRow } from '../ui.js';
 
 export async function home(root, { alive }) {
   setTitle();
@@ -23,6 +23,7 @@ export async function home(root, { alive }) {
     <div class="rows">
       <div id="continue" hidden></div>
       <div id="foryou" hidden></div>
+      <div id="latest" hidden></div>
       ${d.trending ? row({ title: 'Trending now', sub: 'What everyone is watching this week.', link: '/browse?sort=TRENDING_DESC', body: d.trending.map(a => card(a)).join('') }) : ''}
       ${d.airing ? row({ title: `${now} season`, sub: 'Airing right now, most popular first.', link: `/browse?season=${d.season.season}&year=${d.season.year}`, body: d.airing.map(a => card(a)).join('') }) : ''}
       ${d.top ? row({ title: 'Top 10 of all time', sub: 'The highest rated anime on AniList.', link: '/browse?sort=SCORE_DESC', wide: true, body: d.top.map(rankCard).join('') }) : ''}
@@ -37,6 +38,20 @@ export async function home(root, { alive }) {
   initRails(root);
   continueRail($('#continue', root), alive);
   forYou($('#foryou', root), alive);
+  latestRail($('#latest', root), alive);
+}
+
+/* "Latest releases" — loads on its own, so the page never waits for it. */
+async function latestRail(slot, alive) {
+  const { media } = await api('/latest').catch(() => ({ media: [] }));
+  if (!alive() || !media.length) return;
+  slot.insertAdjacentHTML('afterend', row({
+    title: 'Latest releases', sub: 'New episodes from the past week.', link: '/latest',
+    body: media.slice(0, 18).map(a => card(a, { note: latestNote(a), ep: a.latest.episode })).join(''),
+  }));
+  const section = slot.nextElementSibling;
+  slot.remove();
+  initRails(section);
 }
 
 /* "Continue watching" — local journal/resume evidence plus the active account's

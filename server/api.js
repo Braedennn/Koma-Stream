@@ -227,6 +227,34 @@ export async function episodes(q, [id]) {
   return d.Media.airingSchedule;
 }
 
+/** Shows with an episode out in the past week, newest first, each with that episode. */
+export function pickLatest(rows, now) {
+  const shows = new Map();
+  for (const { media, episode, airingAt } of [...rows].sort((a, b) => b.airingAt - a.airingAt || b.episode - a.episode)) {
+    // ponytail: the popularity floor drops shorts and kids' minis the sources rarely
+    // carry; ask the sources themselves if real shows ever go missing here.
+    if (!media || media.isAdult || media.popularity < 1000 || airingAt > now || airingAt < now - 7 * 86400) continue;
+    if (!shows.has(media.id)) shows.set(media.id, { ...media, latest: { episode, airingAt } });
+  }
+  return [...shows.values()];
+}
+
+export async function latest() {
+  const now = Math.floor(Date.now() / 1000);
+  // Whole days keep the query the same all day, so its cached answer is reused. It
+  // holds the rest of today as well: an episode shows up the moment it airs.
+  const today = now - now % 86400;
+  const rows = [];
+  for (let p = 1; p <= 6; p++) {
+    const d = await gql(`query($from:Int,$to:Int,$p:Int){Page(page:$p,perPage:50){pageInfo{hasNextPage}
+      airingSchedules(airingAt_greater:$from,airingAt_lesser:$to,sort:TIME_DESC){episode airingAt media{isAdult ${CARD}}}}}`,
+    { from: today - 7 * 86400, to: today + 86400, p }, 900);
+    rows.push(...d.Page.airingSchedules);
+    if (!d.Page.pageInfo.hasNextPage) break;
+  }
+  return { media: pickLatest(rows, now) };
+}
+
 export async function schedule(q) {
   const from = int(q.get('from'), 0, 4e9);
   const to = int(q.get('to'), 0, 4e9);

@@ -13,14 +13,14 @@ InstallDir "$LOCALAPPDATA\Programs\Koma Rust"
 RequestExecutionLevel user
 SetCompressor /SOLID zlib
 BrandingText "Koma"
-VIProductVersion "1.12.7.0"
-VIAddVersionKey "ProductVersion" "1.12.7"
+VIProductVersion "1.12.8.0"
+VIAddVersionKey "ProductVersion" "1.12.8"
 VIAddVersionKey "ProductName" "Koma"
 VIAddVersionKey "FileDescription" "Koma for Windows Setup"
 VIAddVersionKey "LegalCopyright" "TotallyNoire"
-VIAddVersionKey "FileVersion" "1.12.7"
+VIAddVersionKey "FileVersion" "1.12.8"
 !define MUI_WELCOMEPAGE_TITLE "Welcome to Koma"
-!define MUI_WELCOMEPAGE_TEXT "Setup will install Koma for your Windows account. Close Koma before installing.$\r$\n$\r$\nYour saved progress and sign-in will stay on this device."
+!define MUI_WELCOMEPAGE_TEXT "Setup will install Koma for your Windows account. If Koma is open, Setup closes it.$\r$\n$\r$\nYour saved progress and sign-in will stay on this device."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Koma.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Open Koma"
 !insertmacro MUI_PAGE_WELCOME
@@ -29,6 +29,14 @@ VIAddVersionKey "FileVersion" "1.12.7"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
+
+; Koma may still be running: hidden in the tray, a second copy, or servers left
+; behind by a crash. Close only the programs that run from this install folder.
+!macro CloseKoma
+  System::Call 'kernel32::SetEnvironmentVariable(t "KOMA_DIR", t "$INSTDIR\")'
+  nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | Where-Object { $$_.Name -in 'Koma.exe','node.exe','python.exe' -and $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$env:KOMA_DIR, 'OrdinalIgnoreCase') } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force; Wait-Process -Id $$_.ProcessId -Timeout 10 }"`
+  Pop $0
+!macroend
 
 Function .onInit
   ; Let Koma close the player and stop its bundled servers before overwriting files.
@@ -40,10 +48,6 @@ Function .onInit
     ${If} $2 != 0
       System::Call 'kernel32::WaitForSingleObject(p r2, i 30000) i.r3'
       System::Call 'kernel32::CloseHandle(p r2)'
-      ${If} $3 != 0
-        MessageBox MB_ICONSTOP "Close Koma and try the update again." /SD IDOK
-        Abort
-      ${EndIf}
     ${EndIf}
   ${EndIf}
   ${IfNot} ${RunningX64}
@@ -65,6 +69,7 @@ Section
       Abort
     ${EndIf}
   ${EndIf}
+  !insertmacro CloseKoma
   SetOutPath "$INSTDIR"
   ; Versions through 1.11.3 used a differently named runtime folder.
   RMDir /r "$INSTDIR\runtime\Servers - DONT TOUCH"
@@ -102,7 +107,7 @@ Section
   CreateShortcut "$SMPROGRAMS\Koma Rust.lnk" "$INSTDIR\Koma.exe"
   CreateShortcut "$DESKTOP\Koma Rust.lnk" "$INSTDIR\Koma.exe"
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "Koma (Rust)"
-  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "1.12.7"
+  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "1.12.8"
   WriteRegStr HKCU "${REGKEY}" "Publisher" "TotallyNoire"
   WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\Koma.exe"
@@ -111,6 +116,7 @@ Section
 SectionEnd
 
 Section "Uninstall"
+  !insertmacro CloseKoma
   Delete "$INSTDIR\Koma.exe"
   IfErrors 0 +3
   MessageBox MB_ICONSTOP "Close Koma and run the uninstaller again." /SD IDOK

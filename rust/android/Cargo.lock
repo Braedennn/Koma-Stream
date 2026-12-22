@@ -231,7 +231,7 @@ dependencies = [
 
 [[package]]
 name = "koma-android"
-version = "1.12.7"
+version = "1.12.8"
 dependencies = [
  "include_dir",
  "jni",

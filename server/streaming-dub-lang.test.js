@@ -52,7 +52,13 @@ before(async () => {
       const source = q.get('source') || 'anikoto';
       const server = q.get('server') || (ep === '2' ? 'Unknown' : ep === '4' && source === 'desidub' ? 'Hindi' : ep === '6' || ep === '7' ? 'Dub (Hindi)' : ep === '11' ? 'French' : 'English');
       calls.push({ ep, source, server, dubLang: q.get('dubLang') });
-      if (ep === '3' || ep === '5' && server === 'English' || ep === '7') {
+      if (ep === '12' && source === 'anikoto' || ep === '13') {
+        if (source !== 'anikoto') { res.writeHead(404); res.end('{"error":"Not indexed"}'); return; }
+        res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '42' });
+        res.end('{"error":"Anikoto asked Koma to slow down."}');
+        return;
+      }
+      if (ep === '3' || ep === '12' || ep === '5' && server === 'English' || ep === '7') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ playbackMode: 'mp4', mp4ProxyUrl: `/api/proxy/video?ep=${ep}`, server, availableServers: ep === '5' ? ['English', 'Hindi'] : [] }));
         return;
@@ -106,6 +112,22 @@ test('episode previews share a lookup with clicks, while retry and a different e
   await lookup(first + '&fresh=1');
   await lookup(first);
   assert.equal(calls.length, 3);
+  // Pressing Try again over and over is one retry, not five.
+  await Promise.all(Array.from({ length: 5 }, () => lookup(first + '&fresh=1')));
+  assert.equal(calls.length, 4);
+});
+
+test('a resting source is passed over, and its wait is reported when nothing else has the episode', async () => {
+  const ask = async ep => {
+    const response = respond();
+    response.writeHead = function (status, headers) { this.status = status; this.headers = headers; };
+    await streaming.proxyJson({ method: 'GET', headers: {} }, response, '/watch', `?ep=${ep}&type=sub&source=anikoto&fallback=animeheaven&server=English`);
+    return response;
+  };
+  assert.equal((await ask(12)).status, 200);
+  const busy = await ask(13);
+  assert.equal(busy.status, 429);
+  assert.equal(busy.headers['Retry-After'], '42');
 });
 
 test('WebView playlists keep segment requests on the Koma proxy', async () => {

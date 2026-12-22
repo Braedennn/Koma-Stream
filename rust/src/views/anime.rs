@@ -1,7 +1,7 @@
 use super::watch::format_time as player_time;
 use super::{
     browse::{BrowseSelect, SelectOption},
-    watch::{Episode, episode_index},
+    watch::{Episode, EpisodeFlags, episode_index, load_episode_flags},
 };
 use crate::{
     api::ApiClient,
@@ -1060,6 +1060,7 @@ fn EpisodesPanel(raw: Value, source: Option<Value>) -> Element {
         let raw = season_raw.clone();
         async move { load_season_chain(api, &raw).await }
     });
+    let flags = use_resource(move || load_episode_flags(context.api, id));
     let mut source_grace = use_signal(|| false);
     use_effect(move || {
         spawn(async move {
@@ -1137,7 +1138,7 @@ fn EpisodesPanel(raw: Value, source: Option<Value>) -> Element {
                 }
             }
         }
-        EpisodeGrid { episodes: page_episodes.clone(), anime_id: id, watched: watched.clone(), next_up, tint: media.cover_image.color.clone().unwrap_or_else(|| "#4b4b8f".into()) }
+        EpisodeGrid { episodes: page_episodes.clone(), flags: flags.read().clone().unwrap_or_default(), anime_id: id, watched: watched.clone(), next_up, tint: media.cover_image.color.clone().unwrap_or_else(|| "#4b4b8f".into()) }
         {rsx! { EpisodeThumbLoader { key: "{id}-{page}-{source.is_some()}", anime_id: id, episodes: page_episodes, thumbs, requested: requested_thumbs } }}
     }
 }
@@ -1174,6 +1175,7 @@ fn SeasonNavigation(current_id: i64, seasons: Option<Vec<Value>>) -> Element {
 #[component]
 fn EpisodeGrid(
     episodes: Vec<Episode>,
+    flags: EpisodeFlags,
     anime_id: i64,
     watched: BTreeSet<u32>,
     next_up: Option<u32>,
@@ -1184,7 +1186,8 @@ fn EpisodeGrid(
             for episode in episodes {
                 {
                     let seen = watched.contains(&episode.n);
-                    rsx! { EpisodeCard { key: "{episode.n}", episode, anime_id, seen, next_up, tint: tint.clone() } }
+                    let tag = flags.tag(episode.n);
+                    rsx! { EpisodeCard { key: "{episode.n}", tag, episode, anime_id, seen, next_up, tint: tint.clone() } }
                 }
             }
         }
@@ -1194,6 +1197,7 @@ fn EpisodeGrid(
 #[component]
 fn EpisodeCard(
     episode: Episode,
+    tag: Option<&'static str>,
     anime_id: i64,
     seen: bool,
     next_up: Option<u32>,
@@ -1253,7 +1257,7 @@ fn EpisodeCard(
             }
             div { class: "ep-body",
                 b { {episode.display_title()} }
-                small { {date} }
+                small { if let Some(tag) = tag { em { class: "ep-kind", {tag} } } {date} }
             }
         }
     }

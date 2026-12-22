@@ -45,6 +45,14 @@ pub struct NextAiringEpisode {
     pub time_until_airing: Option<i64>,
 }
 
+/// The newest episode that is out, on the Latest releases list only.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LatestEpisode {
+    pub episode: u32,
+    pub airing_at: i64,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct Studio {
     pub name: Option<String>,
@@ -84,6 +92,7 @@ pub struct Media {
     pub next_airing_episode: Option<NextAiringEpisode>,
     pub studios: Option<Studios>,
     pub trailer: Option<Trailer>,
+    pub latest: Option<LatestEpisode>,
 }
 
 impl Media {

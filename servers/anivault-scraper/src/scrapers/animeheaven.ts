@@ -1,12 +1,12 @@
 import * as cheerio from 'cheerio';
-import { makeClient } from '../utils/fetch';
+import { limited, makeClient } from '../utils/fetch';
 import { cacheGet, cacheSet } from '../utils/cache';
 
 const BASE = 'https://animeheaven.me';
 // AnimeHeaven is NOT behind Cloudflare — no FlareSolverr needed, so we skip it
 // entirely (leaving useFlareSolverr at its default `false`). This avoids
 // paying for a slow FlareSolverr instance on every AnimeHeaven request.
-const http = makeClient(BASE, BASE + '/');
+const http = limited(makeClient(BASE, BASE + '/'), true);
 
 // AnimeHeaven's gate endpoint can be session-bound. Axios does not persist
 // Set-Cookie headers by itself, so keep the site's first-party cookies and

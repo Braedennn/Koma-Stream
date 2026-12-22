@@ -1,9 +1,10 @@
 // Watch page: wires the custom player to the local streaming servers.
 // Episode and audio changes swap the stream in place — the player element is
 // never torn down between episodes, so fullscreen and playback carry over.
-import { api, airingSchedule, seasonChain, sourceEpisodes } from '../api.js';
+import { api, airingSchedule, episodeFlags, seasonChain, sourceEpisodes } from '../api.js';
+import { nextPlayable, sleepStops } from '../autoplay.js';
 import { addToList, readProgress, setWatched, watchedSet, writeProgress, journalEpisode, showInContinue } from '../store.js';
-import { $, $$, big, card, episodeIndex, esc, icon, img, initRails, listBtn, name, plain, row, setTitle, toast, when, ytId } from '../ui.js';
+import { $, $$, big, card, episodeIndex, episodeTag, esc, icon, img, initRails, listBtn, name, plain, row, setTitle, toast, when, ytId } from '../ui.js';
 import { Player, ccLangPref, ensureHls, getPref, setPref } from '../player.js';
 import { streamWatch, getAudioPref, getDubLanguage, setAudioPref, initAudioBadges, audioCounts, dubLanguageName, normalizeDubLang } from '../streaming.js';
 import { openSubtitleSearch } from '../subtitles.js';
@@ -59,13 +60,16 @@ export async function watch(root, { params: [id], query, alive }) {
   // Where an arrival starts: the episode asked for, the next one you have not
   // watched, and then the first one. A series you have been through starts
   // again from its beginning, not from its end.
-  let ep = list.find(e => e.n === asked) || aired.find(e => !watchedSet(a.id).has(e.n)) || aired[0] || list[0];
+  const slotEp = readProgress()[a.id]?.ep; // the one you are in, or the one waiting after skipped filler
+  let ep = list.find(e => e.n === asked) || aired.find(e => e.n === slotEp && !watchedSet(a.id).has(e.n)) || aired.find(e => !watchedSet(a.id).has(e.n)) || aired[0] || list[0];
   let type = wantType;
   let dubLang = wantDubLang;
   let mode = (query.get('mode') === 'trailer' || !ep) && yt ? 'trailer' : 'episode';
   let source = 'anikoto';
   let currentServer = '';
   let audio = null;
+  let flags = null; // which episodes are filler or a recap, once known
+  let sleepAt = 0;  // sleep timer: the last episode to play, 0 when off
   let recs = (a.recommendations?.nodes || []).map(n => n.mediaRecommendation).filter(Boolean);
   const playable = e => e && !e.later;
   // Hovering an episode in the list plays that episode. The preview needs to
@@ -201,7 +205,8 @@ export async function watch(root, { params: [id], query, alive }) {
 
   const idx = () => list.indexOf(ep);
   const prevEp = () => list[idx() - 1] || null;
-  const nextEp = () => { const n = list[idx() + 1]; return n && !n.later ? n : null; };
+  const skipped = n => getPref('skipFiller') && flags?.filler.has(n);
+  const nextEp = () => nextPlayable(list, ep, skipped);
   const oneOff = ['MOVIE', 'SPECIAL', 'OVA', 'ONA'].includes(a.format);
   const atSeasonEnd = () => !nextEp() && !a.nextAiringEpisode
     && (a.status === 'FINISHED' || Boolean(a.episodes && ep?.n >= a.episodes)
@@ -240,17 +245,24 @@ export async function watch(root, { params: [id], query, alive }) {
     if (target?.media) gotoPart(target);
     else if (target) gotoEpisode(target.n);
   };
+  const sleepDue = () => sleepStops(sleepAt, nextTarget());
   const goPrev = () => { const t = prevTarget(); if (t) gotoEpisode(t.n); };
 
   const drawerHTML = () => `<div class="kp-ep-scroll">${list.map(e => `
     <button type="button" class="kp-ep-item${e === ep ? ' on' : ''}${e.later ? ' later' : ''}" data-ep="${e.n}">
-      <b>${e.n}</b><span>${esc(e.title || `Episode ${e.n}`)}</span>${watchedSet(a.id).has(e.n) ? icon('check') : ''}
+      <b>${e.n}</b><span>${episodeTag(flags, e.n)}${esc(e.title || `Episode ${e.n}`)}</span>${watchedSet(a.id).has(e.n) ? icon('check') : ''}
     </button>`).join('')}</div>`;
 
   const hooks = {
     onPrev: goPrev,
     onNext: goNext,
-    onEnded: (n, dur) => { mark(n, true, true); journalEpisode(a.id, n, { dur, type }); writeProgress(a.id, null); },
+    onEnded: (n, dur) => { mark(n, true, true); journalEpisode(a.id, n, { dur, type });
+      // Skipped filler stays unwatched, so Continue watching is told where the story goes on.
+      const next = nextEp();
+      writeProgress(a.id, next && next.n > n + 1 ? { ep: next.n, t: 0, dur: 0, at: Date.now() } : null);
+    },
+    sleepTimer: () => ({ at: sleepAt, episodes: aired.filter(e => e === ep || (e.n > ep.n && !skipped(e.n))).map(e => e.n) }),
+    onSleep: n => { sleepAt = n; },
     onAudio: t => switchAudio(t),
     onRestart: () => { if (mode === 'episode' && playable(ep)) writeProgress(a.id, null); }, // "start from the beginning" drops the saved point
     onRefresh: () => loadStream({ keepTime: true, fresh: true, avoidServer: currentServer }),
@@ -296,6 +308,7 @@ export async function watch(root, { params: [id], query, alive }) {
     },
     nextKicker: () => {
       const target = nextTarget();
+      if (sleepDue()) return 'Sleep timer · Stops here';
       if (!target?.media) return 'Up next';
       const f = target.media.format;
       return `Next ${f === 'MOVIE' ? 'movie' : f === 'SPECIAL' ? 'special' : f === 'OVA' ? 'OVA' : f === 'ONA' ? 'ONA' : 'season'}`;
@@ -306,7 +319,7 @@ export async function watch(root, { params: [id], query, alive }) {
       return {
         related: isRelated,
         offer: Boolean(target) && (isRelated || getPref('autoNext')),
-        automatic: Boolean(target) && getPref(isRelated ? 'autoSeason' : 'autoNext'),
+        automatic: Boolean(target) && !sleepDue() && getPref(isRelated ? 'autoSeason' : 'autoNext'),
       };
     },
   };
@@ -596,6 +609,8 @@ export async function watch(root, { params: [id], query, alive }) {
     prefetched = '';
     related = null;
     relatedFor = 0;
+    sleepAt = 0;
+    loadFlags();
 
     showInContinue(a.id);
     setEpisodeContext({ anilistId: a.id, type: () => type, dubLang: () => dubLang, source: () => source });
@@ -620,6 +635,7 @@ export async function watch(root, { params: [id], query, alive }) {
     if (slot && slot.ep === ep?.n) writeProgress(a.id, null);
     stopPreviews();
     ep = target;
+    if (ep.n > sleepAt) sleepAt = 0; // you went on past the stop yourself
     type = typeForNextEpisode();
     epNoDub = false; // a new episode may well be dubbed
     if (mode === 'trailer' && playable(ep)) mode = 'episode';
@@ -682,7 +698,7 @@ export async function watch(root, { params: [id], query, alive }) {
       b.setAttribute('aria-pressed', Boolean(on));
     }
   }
-  addEventListener('koma:prefs', function onPrefs() { if (!alive()) return removeEventListener('koma:prefs', onPrefs); syncPrefUI(); });
+  addEventListener('koma:prefs', function onPrefs(e) { if (!alive()) return removeEventListener('koma:prefs', onPrefs); syncPrefUI(); if (e.detail.key === 'skipFiller') { updateUI(); prepareRelated(); } });
 
   function refreshEpList() {
     stopPreviews(); // the rows under the pointer are about to be replaced
@@ -690,7 +706,7 @@ export async function watch(root, { params: [id], query, alive }) {
     const pct = aired.length ? Math.min(100, seen.size / aired.length * 100) : 0;
     const ol = $('.ep-list', root);
     const current = list.map(e => `<li class="ep-item${e.later ? ' later' : ''}"${e === ep ? ' aria-current="true"' : ''} data-n="${e.n}" data-t="${esc((e.title || '').toLowerCase())}"${e.later ? '' : ` data-ep-preview="${e.n}" data-ep-thumb="${esc(e.thumb || '')}"`}>
-      <a href="/watch/${a.id}?ep=${e.n}"><span class="no">${e.n}</span><span><b>${esc(e.title || `Episode ${e.n}`)}</b>${e.at ? `<small>${esc(when(e.at))}</small>` : ''}</span></a>
+      <a href="/watch/${a.id}?ep=${e.n}"><span class="no">${e.n}</span><span><b>${esc(e.title || `Episode ${e.n}`)}</b>${e.at || episodeTag(flags, e.n) ? `<small>${episodeTag(flags, e.n)}${e.at ? esc(when(e.at)) : ''}</small>` : ''}</span></a>
       <button class="check" type="button" data-seen="${e.n}" aria-pressed="${seen.has(e.n)}" aria-label="Episode ${e.n} watched"${e.later ? ' disabled' : ''}>${icon('check')}</button>
     </li>`).join('');
     ol.innerHTML = current;
@@ -803,6 +819,21 @@ export async function watch(root, { params: [id], query, alive }) {
       initRails(box);
     }).catch(() => {});
   }
+  function loadFlags() {
+    const id = a.id;
+    flags = null;
+    episodeFlags(id).then(found => {
+      if (!alive() || a.id !== id) return;
+      flags = found;
+      if (!flags.filler.size && !flags.recap.size) return;
+      const keep = $('.ep-list', root).scrollTop;
+      updateUI();
+      $('.ep-list', root).scrollTop = keep;
+      prepareRelated();
+    });
+  }
+
+  loadFlags();
   syncPrefUI();
   updateUI();
   syncPresence();

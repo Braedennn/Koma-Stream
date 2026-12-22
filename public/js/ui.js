@@ -37,6 +37,15 @@ export function relTime(t) {
   const d = Math.round(mins / 1440);
   return `In ${d} day${d === 1 ? '' : 's'}`;
 }
+/** How long ago something aired: "12m ago", "5h ago", "3 days ago". */
+export function ago(t, now = Date.now()) {
+  const mins = Math.max(1, Math.floor((now / 1000 - t) / 60));
+  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1440) return `${Math.floor(mins / 60)}h ago`;
+  const d = Math.floor(mins / 1440);
+  return `${d} day${d === 1 ? '' : 's'} ago`;
+}
+export const latestNote = a => `Ep ${a.latest.episode} · ${ago(a.latest.airingAt)}`;
 export const hue = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 
 /** Episodes aired so far (or the total once finished). */
@@ -105,14 +114,15 @@ const posterSet = a => (a.coverImage?.large && a.coverImage?.extraLarge
   ? ` srcset="${esc(a.coverImage.large)} 230w, ${esc(a.coverImage.extraLarge)} 460w" sizes="(max-width: 560px) 45vw, (max-width: 1150px) 22vw, 15vw"`
   : '');
 
-export function card(a, { progress = false, note = '', seen: seenIn = null, dismiss = false, tvDetail = [] } = {}) {
+export function card(a, { progress = false, note = '', seen: seenIn = null, dismiss = false, tvDetail = [], ep = 0 } = {}) {
   // On a television a card opens the details page, like everything else:
   // watching takes the whole screen, so arriving there is asked for by the
   // button that says so - never by pointing at a poster.
   const tvNow = () => document.documentElement.classList.contains('tv')
     || new URLSearchParams(location.search).get('tv') === '1';
   const television = tvNow();
-  const href = progress && !television ? `/watch/${a.id}` : `/anime/${a.id}`;
+  // `ep` is the one episode a card is about: it plays that one.
+  const href = television || !(progress || ep) ? `/anime/${a.id}` : `/watch/${a.id}${ep ? `?ep=${ep}` : ''}`;
   // `seen` lets a caller state how many episodes *this* view counts — the continue
   // watching rail knows what you watched here, which is not always everything marked.
   const seen = progress ? (Number.isFinite(seenIn) ? seenIn : watchedSet(a.id).size) : 0;
@@ -124,7 +134,7 @@ export function card(a, { progress = false, note = '', seen: seenIn = null, dism
     : [];
   // The trailer id is what the hovered card plays. Most titles have one.
   const yt = ytId(a);
-  if (globalThis.KomaAndroid?.render) {
+  if (globalThis.KomaAndroid?.render && (television || !ep)) { // the native card cannot link to one episode
     const html = KomaAndroid.render(JSON.stringify({
       kind: 'card', id: Number(a.id), title: name(a), progress, dismiss, details: tvLines.map(String),
       image: img(a.coverImage?.large || big(a), '', posterSet(a)), quick: quickBtn(a.id),
@@ -517,6 +527,12 @@ export const switchHTML = (id, label, checked) =>
  * for the whole franchise: a show split into cours is one entry per part, but
  * the lists the sites keep run through the whole season.
  */
+/** "Filler" or "Recap" beside an episode. `flags` is what episodeFlags() answered, or nothing yet. */
+export const episodeTag = (flags, n) => {
+  const tag = flags?.filler.has(n) ? 'Filler' : flags?.recap.has(n) ? 'Recap' : '';
+  return tag && `<em class="ep-kind">${tag}</em>`;
+};
+
 export function episodeIndex(a, schedule, sourceEps = [], offset = 0) {
   if (globalThis.KomaAndroid?.episodeIndex) {
     const { streamingEpisodes, description, episodes, nextAiringEpisode, format, status } = a;

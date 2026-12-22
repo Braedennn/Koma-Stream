@@ -1,4 +1,5 @@
-import axios, { AxiosInstance } from 'axios';
+import axios, { AxiosError, AxiosInstance } from 'axios';
+import { rest, takeTurn } from './site-limit';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
@@ -87,6 +88,27 @@ export function makeClient(baseURL: string, referer: string, useFlareSolverr: bo
   }
 
   return instance;
+}
+
+// Puts every request of a client under the per-site limits. A refusal (403) only
+// rests the source sites' own pages: from a video host it can mean one dead link.
+export function limited(client: AxiosInstance, ownSite = false): AxiosInstance {
+  const send = axios.getAdapter(client.defaults.adapter);
+  client.defaults.adapter = (config) => {
+    const host = new URL(config.url || '', config.baseURL).hostname;
+    return takeTurn(host, async () => {
+      try {
+        return await send(config);
+      } catch (err: any) {
+        const status = err?.response?.status;
+        const retryAfter = err?.response?.headers?.['retry-after'];
+        if (status === 429 || (status === 403 && (ownSite || retryAfter))) rest(host, retryAfter);
+        throw err;
+      }
+    }, (seconds) => new AxiosError(`${host} asked for a break (${seconds}s left)`, AxiosError.ERR_BAD_REQUEST, config, null,
+      { status: 429, statusText: 'Resting', headers: { 'retry-after': String(seconds) }, config, data: null }), ownSite ? undefined : 0);
+  };
+  return client;
 }
 
 export function makeAjaxClient(baseURL: string, referer: string, useFlareSolverr: boolean = false, extra?: Record<string, string>): AxiosInstance {

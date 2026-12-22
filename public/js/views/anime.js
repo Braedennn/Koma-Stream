@@ -1,10 +1,10 @@
-import { api, airingSchedule, sourceEpisodes, seasonChain, watchOrder } from '../api.js';
+import { api, airingSchedule, episodeFlags, sourceEpisodes, seasonChain, watchOrder } from '../api.js';
 import { addRewatch, readProgress, setNote, setScore, setTags, take, watchedSet } from '../store.js';
 import { fmt } from '../player.js';
 import { isLitePhone, motionAllowed } from '../motion.js';
 import { presenceAnime, setActivity } from '../presence.js';
 import {
-  $, $$, big, card, episodeIndex, esc, fuzzyDate, icon, img, initSelect, listBtn, name, plain, pretty, score,
+  $, $$, big, card, episodeIndex, episodeTag, esc, fuzzyDate, icon, img, initSelect, listBtn, name, plain, pretty, score,
   selectHTML, setTitle, tint, when, ytId,
 } from '../ui.js';
 
@@ -318,6 +318,7 @@ async function episodes(panel, a, alive) {
     const startPage = nextUp ? Math.floor((nextUp - 1) / PAGE) : 0;
     const first = Math.min(page ?? startPage, pages - 1);
 
+    let flags = null;
     const draw = p => {
       page = p;
       $('.ep-grid', panel).innerHTML = list.slice(p * PAGE, p * PAGE + PAGE).map(e => `
@@ -328,7 +329,7 @@ async function episodes(panel, a, alive) {
             ${seen.has(e.n) ? `<span class="ep-seen" aria-label="Watched">${icon('check')}</span>` : ''}
             <span class="play-hint">${icon('play')}</span>
           </div>
-          <div class="ep-body"><b>${esc(e.title || `Episode ${e.n}`)}</b><small>${e.n === nextUp ? 'Up next · ' : ''}${e.at ? esc(when(e.at)) : e.later ? 'Not aired yet' : 'Available'}</small></div>
+          <div class="ep-body"><b>${esc(e.title || `Episode ${e.n}`)}</b><small>${episodeTag(flags, e.n)}${e.n === nextUp ? 'Up next · ' : ''}${e.at ? esc(when(e.at)) : e.later ? 'Not aired yet' : 'Available'}</small></div>
         </a>`).join('');
     };
 
@@ -340,6 +341,12 @@ async function episodes(panel, a, alive) {
     if (sel) initSelect(sel, v => draw(Number(v)));
     draw(first);
     seasonPills(panel, a, alive);
+    const grid = $('.ep-grid', panel);
+    episodeFlags(a.id).then(found => {
+      if (!alive() || !grid.isConnected || (!found.filler.size && !found.recap.size)) return;
+      flags = found;
+      draw(page);
+    });
 
     // The listings only name a handful of episodes, so the rest of the page
     // would be numbers. The episode database has a still for every one of

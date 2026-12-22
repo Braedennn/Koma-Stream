@@ -9,7 +9,7 @@ use crate::{
 use dioxus::prelude::*;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Episode {
@@ -18,6 +18,45 @@ pub(crate) struct Episode {
     pub(crate) thumb: Option<String>,
     pub(crate) at: Option<i64>,
     pub(crate) later: bool,
+}
+
+/// Which episodes are filler or a recap, by number.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+pub(crate) struct EpisodeFlags {
+    filler: BTreeSet<u32>,
+    recap: BTreeSet<u32>,
+}
+
+impl EpisodeFlags {
+    pub(crate) fn tag(&self, number: u32) -> Option<&'static str> {
+        if self.filler.contains(&number) {
+            Some("Filler")
+        } else {
+            self.recap.contains(&number).then_some("Recap")
+        }
+    }
+}
+
+/// A long show takes the server a while, so nothing waits for this.
+pub(crate) async fn load_episode_flags(api: &ApiClient, id: i64) -> EpisodeFlags {
+    api.get(&format!("/api/stream/episode-flags?anilistId={id}"))
+        .await
+        .ok()
+        .and_then(|flags| serde_json::from_value(flags).ok())
+        .unwrap_or_default()
+}
+
+/// The episode after `index` that may play: aired, and not one the viewer skips.
+/// public/js/autoplay.js keeps the same rules for the phone and TV apps.
+fn next_playable(episodes: &[Episode], index: usize, skip: impl Fn(u32) -> bool) -> Option<u32> {
+    episodes.get(index + 1..)?.iter().find(|entry| !skip(entry.n))
+        .filter(|entry| !entry.later).map(|entry| entry.n)
+}
+
+/// Does the sleep timer (0 = off) stop playback before `next`? No next episode
+/// means another season would follow, and that always counts as after it.
+fn sleep_stops(sleep_at: u32, next: Option<u32>) -> bool {
+    sleep_at != 0 && next.is_none_or(|next| next > sleep_at)
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -127,6 +166,8 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
     });
     let source = use_resource(move || super::anime::load_source_episodes(context.api, anime_id));
     let schedule = use_resource(move || super::anime::load_airing_schedule(context.api, anime_id));
+    let flags = use_resource(move || load_episode_flags(context.api, anime_id));
+    let mut sleep_at = use_signal(|| 0_u32); // the last episode to play, 0 when off
     let counts = use_resource(move || load_audio_counts(context.api, anime_id));
     let data_request = use_memo(move || {
         let raw = details.read();
@@ -223,6 +264,10 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
     let account=use_context::<crate::account::Account>();
     let mut auto_selected = use_signal(|| false);
     use_effect(move || {let _=current_episode();season_offer.set(false);trailer_mode.set(false);});
+    // Going on past the stop yourself ends the timer.
+    use_effect(move || if current_episode() > *sleep_at.peek() { sleep_at.set(0); });
+    let night_mode = use_memo(move || context.state.read().saved.settings.night_mode);
+    use_effect(move || media_command(&format!("night({})", night_mode())));
 
     use_effect(move || {
         if episode != 0 || *auto_selected.peek() {
@@ -233,10 +278,13 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
             return;
         };
         let seen = account.library.read().watched_episodes(anime_id);
+        // The one you are in, or the one waiting after skipped filler.
+        let slot = context.state.peek().saved.playback.get(&anime_id).map(|slot| slot.ep);
         let next = data
             .episodes
             .iter()
-            .find(|entry| !entry.later && !seen.contains(&entry.n))
+            .find(|entry| Some(entry.n) == slot && !entry.later && !seen.contains(&entry.n))
+            .or_else(|| data.episodes.iter().find(|entry| !entry.later && !seen.contains(&entry.n)))
             .or_else(|| data.episodes.iter().find(|entry| !entry.later))
             .or_else(|| data.episodes.first())
             .map(|entry| entry.n);
@@ -252,6 +300,7 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
 
     use_effect(move || {
         document::eval(include_str!("../../../public/js/upscaler.js"));
+        document::eval(include_str!("../../../public/js/night-audio.js"));
         document::eval(include_str!("../../assets/hls-bridge.js"));
         context.update_saved(|saved| {
             saved.continue_hidden.remove(&anime_id);
@@ -341,6 +390,7 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
             "speed": *speed.peek(),
             "quality": *quality.peek(),
             "upscale": saved.upscale,
+            "night": saved.night_mode,
             "picture": saved.picture,
         });
         player.started.set(false);
@@ -437,11 +487,12 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
         .and_then(|index| data.episodes.get(index))
         .filter(|entry| !entry.later)
         .map(|entry| entry.n);
-    let next = current_index
-        .and_then(|index| data.episodes.get(index + 1))
-        .filter(|entry| !entry.later)
-        .map(|entry| entry.n);
-    let sequel=data.sequel.as_ref().filter(|_|current_index==data.episodes.len().checked_sub(1) && data.media.status.as_deref()==Some("FINISHED"));
+    let flags = flags.read().clone().unwrap_or_default();
+    let skip_filler = context.state.read().saved.settings.skip_filler;
+    let skipped = |n: u32| skip_filler && flags.filler.contains(&n);
+    let next = current_index.and_then(|index| next_playable(&data.episodes, index, skipped));
+    let sleeping = sleep_stops(sleep_at(), next);
+    let sequel=data.sequel.as_ref().filter(|_|current_index.is_some() && next.is_none() && data.media.status.as_deref()==Some("FINISHED"));
     let sequel_id=sequel.map(|media|media.id);
     let saved = context.state.read().saved.clone();
     let in_library = saved.in_list(anime_id);
@@ -543,6 +594,9 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
         })
         .unwrap_or_default();
     let settings = context.state.read().saved.settings.clone();
+    let auto_next = settings.auto_next && !sleeping;
+    let auto_season = settings.auto_season && !sleeping;
+    let sleep_choices = data.episodes.iter().filter(|entry| !entry.later && (entry.n == current || entry.n > current && !skipped(entry.n))).map(|entry| entry.n).collect::<Vec<_>>();
     let query = find().trim().to_lowercase();
     let audio_sub_count = data.audio.as_ref().map(|counts| counts.sub).unwrap_or(0);
     let audio_dub_count = data.audio.as_ref().map(|counts| counts.dub).unwrap_or(0);
@@ -710,7 +764,7 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                                 if let Some(range) = outro {
                                     if prefs.skip_outro && !*outro_jumped.peek() && now >= range.start && now < range.end - 2.0 && range.end - range.start >= 20.0 {
                                         outro_jumped.set(true);
-                                        if next.is_some() && prefs.auto_next {
+                                        if next.is_some() && auto_next {
                                             change_episode(context, anime_id, current_episode, next.unwrap(), player);
                                         } else {
                                             seek_to(range.end);
@@ -724,13 +778,14 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                                     // actually ended keeps autoplay from cutting the ending.
                                     let near_end = outro.map(|range| now >= range.start - 1.0 && now < range.end)
                                         .unwrap_or(total > 60.0 && total - now < 10.0);
-                                    if near_end && prefs.auto_next && !*next_cancelled.peek() && !*next_shown.peek() {
+                                    if near_end && auto_next && !*next_cancelled.peek() && !*next_shown.peek() {
                                         next_shown.set(true);
                                         countdown.set(10);
                                         spawn(async move {
                                             for left in (0..10).rev() {
                                                 tokio::time::sleep(Duration::from_secs(1)).await;
                                                 if *current_episode.peek() != current || *next_cancelled.peek() || !*next_shown.peek() { return; }
+                                                if sleep_stops(*sleep_at.peek(), next) { next_shown.set(false); return; }
                                                 countdown.set(left);
                                             }
                                             if *current_episode.peek() == current && !*next_cancelled.peek() && *next_shown.peek() {
@@ -744,7 +799,8 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                                                 }
                                             }
                                         });
-                                    } else if !near_end && *next_shown.peek() && !*next_cancelled.peek() {
+                                    // The last update can arrive after the ended event, which shows the card for good.
+                                    } else if !near_end && total - now > 1.0 && *next_shown.peek() && !*next_cancelled.peek() {
                                         next_shown.set(false);
                                     }
                                 }
@@ -765,10 +821,10 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                             onended: move |_| {
                                 if resolving || *current_episode.peek() != current { return; }
                                 playing.set(false);
-                                record_completion(context, anime_id, current, total, completion_audio.clone());
+                                record_completion(context, anime_id, current, total, completion_audio.clone(), next);
                                 crate::resume::checkpoint(anime_id, current, 0.0, Some(true));
                                 if let Some(next_number) = next {
-                                    if settings.auto_next && !*next_cancelled.peek() {
+                                    if auto_next && !*next_cancelled.peek() {
                                         change_episode(context, anime_id, current_episode, next_number, player);
                                     } else {
                                         next_shown.set(true);
@@ -776,7 +832,7 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                                 } else if let Some(id)=sequel_id {
                                     season_offer.set(true);
                                     season_seconds.set(10);
-                                    if settings.auto_season {
+                                    if auto_season {
                                         spawn(async move {
                                             for remaining in (0..10).rev(){
                                                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -845,15 +901,15 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                         if season_offer() && let Some(media)=sequel {
                             div {class:"kp-nextcard",
                                 div {class:"kp-next-info",small {"Continue to the sequel?"} b {"{media.name()}"}}
-                                button {class:"kp-next-go btn btn-primary btn-sm",onclick:move |_|if let Some(id)=sequel_id{context.navigate(Route::Watch{anime_id:id,episode:1,at:None});},"Play" if settings.auto_season {" ({season_seconds})"}}
+                                button {class:"kp-next-go btn btn-primary btn-sm",onclick:move |_|if let Some(id)=sequel_id{context.navigate(Route::Watch{anime_id:id,episode:1,at:None});},"Play" if auto_season {" ({season_seconds})"}}
                                 button {class:"btn btn-ghost btn-sm",onclick:move |_|season_offer.set(false),"Cancel"}
                             }
                         }
                         if next_shown() && next.is_some() {
                             div { class: "kp-nextcard",
-                                div { class: "kp-next-info", small { "Up next" }, b { {next_episode_label.clone()} } }
+                                div { class: "kp-next-info", small { if sleeping { "Sleep timer · Stopped here" } else { "Up next" } }, b { {next_episode_label.clone()} } }
                                 button { class: "kp-next-go btn btn-primary btn-sm", r#type: "button", onclick: move |_| change_episode(context, anime_id, current_episode, next.unwrap(), player), Icon { name: "play" }, "Play now" }
-                                if settings.auto_next && !next_cancelled() {
+                                if auto_next && !next_cancelled() {
                                     div { class: "kp-next-count",
                                         svg { view_box: "0 0 36 36", circle { class: "track", cx: "18", cy: "18", r: "16" }, circle { class: "fill", cx: "18", cy: "18", r: "16" } }
                                         b { "{countdown()}" }
@@ -869,7 +925,7 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                                     for entry in data.episodes.clone().into_iter().filter(|entry| !entry.later) {
                                         button { r#type: "button", class: if entry.n == current { "kp-ep-item on" } else { "kp-ep-item" }, "data-ep": entry.n, onmouseenter: move |_| preview.set(Some(entry.n)), onmouseleave: move |_| preview.set(None), onclick: move |_| { drawer_open.set(false); change_episode(context, anime_id, current_episode, entry.n, player); },
                                             b { "{entry.n}" }
-                                            span { {entry.display_title()} }
+                                            span { if let Some(tag) = flags.tag(entry.n) { em { class: "ep-kind", {tag} } } {entry.display_title()} }
                                             if seen(entry.n) { Icon { name: "check" } }
                                         }
                                     }
@@ -936,6 +992,8 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                                 picture: picture.clone(),
                                 menu_open,
                                 search_subtitles,
+                                sleep_at,
+                                sleep_choices,
                             }
                         }
                         if search_subtitles(){
@@ -979,7 +1037,11 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                             li { class: if entry.later { "ep-item later" } else { "ep-item" }, aria_current: if entry.n == current { "true" } else { "false" }, "data-n": entry.n, "data-t": entry.title.to_lowercase(),
                                 a { href: "/watch/{anime_id}?ep={entry.n}", "data-ep-preview":if entry.later || entry.n==current {0}else{entry.n}, "data-ep-thumb":entry.thumb.clone().unwrap_or_default(), onclick: move |event| { event.prevent_default(); trailer_mode.set(false); if !entry.later { change_episode(context, anime_id, current_episode, entry.n, player); } },
                                     span { class: "no", "{entry.n}" }
-                                    span { b { {entry.display_title()} }, if let Some(at) = entry.at { small { {format_air_date(at)} } } }
+                                    span { b { {entry.display_title()} },
+                                        if entry.at.is_some() || flags.tag(entry.n).is_some() {
+                                            small { if let Some(tag) = flags.tag(entry.n) { em { class: "ep-kind", {tag} } } if let Some(at) = entry.at { {format_air_date(at)} } }
+                                        }
+                                    }
                                 }
                                 button { class: "check", r#type: "button", "data-seen": entry.n, aria_pressed: seen(entry.n), aria_label: "Episode {entry.n} watched", disabled: entry.later, onclick: move |_| set_watched(context, anime_id, entry.n, !account.library.peek().watched_episodes(anime_id).contains(&entry.n)), Icon { name: "check" } }
                             }
@@ -1047,6 +1109,8 @@ fn PlayerMenu(
     levels: Vec<u32>,
     picture: String,
     menu_open: Signal<bool>,
+    sleep_at: Signal<u32>,
+    sleep_choices: Vec<u32>,
 ) -> Element {
     let context = use_context::<AppContext>();
     let settings = context.state.read().saved.settings.clone();
@@ -1056,6 +1120,7 @@ fn PlayerMenu(
     let mut quality = quality;
     let mut menu_open = menu_open;
     let mut search_subtitles=search_subtitles;
+    let mut sleep_at = sleep_at;
     rsx! {
         div { class: "kp-menu", role: "menu",
             if !levels.is_empty() {
@@ -1113,6 +1178,16 @@ fn PlayerMenu(
                 PlayerToggle { label: "Autoplay next season / movie", checked: settings.auto_season, preference: "autoSeason" }
                 PlayerToggle { label: "Auto-skip intro", checked: settings.skip_intro, preference: "skipIntro" }
                 PlayerToggle { label: "Auto-skip outro", checked: settings.skip_outro, preference: "skipOutro" }
+                PlayerToggle { label: "Skip filler episodes", checked: settings.skip_filler, preference: "skipFiller" }
+                PlayerToggle { label: "Night mode sound", checked: settings.night_mode, preference: "nightMode" }
+            }
+            div { class: "kp-sec",
+                h5 { "Sleep timer" }
+                MenuRadio { checked: sleep_at() == 0, label: "Off", onclick: move |_| { sleep_at.set(0); menu_open.set(false); } }
+                // ponytail: the next 50 episodes, over 16 hours. Add a number field if anyone sleeps longer.
+                for (index, number) in sleep_choices.into_iter().take(50).enumerate() {
+                    MenuRadio { checked: sleep_at() == number, label: if index == 0 { format!("After episode {number} (this one)") } else { format!("After episode {number}") }, onclick: move |_| { sleep_at.set(number); menu_open.set(false); } }
+                }
             }
         }
     }
@@ -1136,6 +1211,8 @@ fn PlayerToggle(label: String, checked: bool, preference: &'static str) -> Eleme
                     "autoSeason" => saved.settings.auto_season = enabled,
                     "skipIntro" => saved.settings.skip_intro = enabled,
                     "skipOutro" => saved.settings.skip_outro = enabled,
+                    "skipFiller" => saved.settings.skip_filler = enabled,
+                    "nightMode" => saved.settings.night_mode = enabled,
                     _ => {},
                 });
             } }
@@ -1277,6 +1354,7 @@ fn record_completion(
     episode: u32,
     duration: f64,
     kind: String,
+    next: Option<u32>,
 ) {
     let event = crate::state::EpisodeEvent {
         id: anime_id,
@@ -1288,6 +1366,11 @@ fn record_completion(
     context.update_saved(|saved| {
         update_watched(saved, anime_id, episode, true);
         saved.playback.remove(&anime_id);
+        // Skipped filler stays unwatched, so Continue watching is told where the story goes on.
+        if let Some(ep) = next.filter(|next| *next > episode + 1) {
+            let at = event.at;
+            saved.playback.insert(anime_id, crate::state::PlaybackProgress { ep, t: 0.0, dur: 0.0, at });
+        }
         saved.journal.push(event);
     });
 }
@@ -1716,6 +1799,18 @@ mod tests {
             .block_on(resolve_stream(&api, 159042, 6, "dub", StreamRequest::Recover("Xanime".into())));
         worker.join().unwrap();
         assert_eq!(result.unwrap().audio, "dub");
+    }
+
+    #[test]
+    fn autoplay_skips_filler_and_the_sleep_timer_stops_it() {
+        let episodes = (1..=5).map(|n| Episode { n, later: n == 5, ..Episode::default() }).collect::<Vec<_>>();
+        let filler = |n| n == 2 || n == 3;
+        assert_eq!(next_playable(&episodes, 0, |_| false), Some(2));
+        assert_eq!(next_playable(&episodes, 0, filler), Some(4));
+        assert_eq!(next_playable(&episodes, 3, filler), None);
+        assert_eq!(next_playable(&episodes, 4, filler), None);
+        assert!(!sleep_stops(0, None) && !sleep_stops(3, Some(3)));
+        assert!(sleep_stops(3, Some(4)) && sleep_stops(2, Some(4)) && sleep_stops(5, None));
     }
 
     #[test]

@@ -5,6 +5,7 @@
   const PLAYER_ID = 'koma-player';
   let hls = null;
   let upscaler = null;
+  let nightAudio = null;
   let hlsPromise = null;
   let generation = 0;
   let picture = 'whole';
@@ -141,6 +142,9 @@
     const root = player();
     if (!v || !root) return;
     picture = options.picture === 'fill' ? 'fill' : 'whole';
+    // One per video element: its sound can only be captured once.
+    if (nightAudio?.video !== v) nightAudio = new window.KomaNightAudio(v);
+    nightAudio.set(options.night);
     upscaler?.destroy();
     upscaler = new window.KomaUpscaler(v, new URL('upscale-renderer.js', options.hlsScript).href);
     try { if (hls) hls.destroy(); } catch { /* old stream */ }
@@ -291,6 +295,7 @@
 
   window.komaRustMedia = {
     upscale(mode) { upscaler?.setMode(mode, true); },
+    night(on) { nightAudio?.set(on); },
     load, play, pause, seek, volume, speed, fullscreen, quality, levels, ensureHls, position, tracks,
     selectSubtitle, seekClientX, volumeClientX, pictureMode, destroy,
     togglePlay() { const v = video(); if (v) v.paused ? play() : pause(); },
