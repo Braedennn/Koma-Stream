@@ -23,7 +23,8 @@ Desktop, phone and TV use the Xanime adapter in
 additional services to start. The standalone `xanime-api` and `anigato-api`
 directories, dependencies and credentials are unnecessary for builds.
 
-AniVault gets a 1.5-second head start. A slow or failed lookup starts Xanime.
+AniVault gets a 1.5-second head start. A slow or failed sub lookup starts Xanime.
+Xanime never serves dubs: some of its dub entries hold Japanese audio.
 Anigato is disabled pending approval for automated access. Xanime requests can
 also happen during episode prefetch. Xanime receives the series title and
 episode lookup.

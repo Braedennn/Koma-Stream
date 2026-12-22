@@ -5,7 +5,7 @@ import { anigatoSources, xanimeSources, withProviders } from './stream-providers
 import { publicAddress, destination, playback, providerMedia } from './provider-media.js';
 
 const params = { id: 42, ep: 3, type: 'dub' };
-const q = new URLSearchParams('source=anikoto&anilistId=42&ep=3&type=dub');
+const q = new URLSearchParams('source=anikoto&anilistId=42&ep=3&type=sub');
 const good = { status: 200 };
 const bad = { status: 502 };
 const pending = () => new Promise(() => {});
@@ -22,10 +22,20 @@ test('fast primary and pinned requests do not disclose a lookup to another site'
   assert.equal(calls, 0);
 });
 
+test('a dub never comes from a provider whose audio cannot be verified', async () => {
+  const dub = new URLSearchParams(q);
+  dub.set('type', 'dub');
+  let calls = 0;
+  const extra = () => { calls++; return good; };
+  const slow = () => new Promise(resolve => setTimeout(resolve, 20, bad));
+  assert.equal(await withProviders(dub, slow, extra, 1), bad);
+  assert.equal(calls, 0);
+});
+
 test('a slow primary can fall back to Xanime', async () => {
   let first;
   const answer = await withProviders(q, pending, (name, args, signal) => {
-    assert.deepEqual(args, params);
+    assert.deepEqual(args, { ...params, type: 'sub' });
     assert.equal(name, 'Xanime');
     first = signal;
     return good;

@@ -122,12 +122,14 @@ export async function providerWatch(name, params, signal, mediaOf) {
 
 // Start additional lookups only on a slow or unsuccessful primary request.
 // A failed fallback never replaces Koma's original diagnostic.
+// Subs only: Xanime files some Japanese episodes as dubs (Konosuba episode 2 is
+// episode 1 subbed), and its playlists carry no language to check that against.
 export function withProviders(q, primary, resolve, delay = 1500, budget = 14000) {
   const id = Number(q.get('anilistId'));
   const ep = Number(q.get('ep'));
   const type = q.get('type') || 'sub';
   if (![id, ep].every(n => Number.isSafeInteger(n) && n > 0 && n <= 2147483647) ||
-      !['sub', 'dub'].includes(type) || q.has('server') || q.get('source') !== 'anikoto') return primary();
+      type !== 'sub' || q.has('server') || q.get('source') !== 'anikoto') return primary();
   const controller = new AbortController();
   const { signal } = controller;
   const names = activeProviders.filter(n => n !== q.get('avoidServer'));
