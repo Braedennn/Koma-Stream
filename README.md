@@ -29,7 +29,7 @@ platform, no runtime dependencies, no console windows.
 - Latest releases: new episodes from the past week, newest first
 - Filler and recap labels from MyAnimeList, with an option to skip filler
 - A sleep timer that stops after the episode you pick
-- Night mode sound: loud scenes come down, voices come up
+- Night mode sound: turns loud parts down and leaves the rest alone
 - Watch Together rooms, TV QR pairing and in-app update checks
 
 Everything binds to loopback. The AniList application secret never ships in an
@@ -57,7 +57,7 @@ embedded players and picture-in-picture use the original video.
 | Android phone/tablet | `Koma-<version>-phone.apk` | [`android/`](android/README.md) |
 | Android TV | `Koma-<version>-tv.apk` | [`android/`](android/README.md) |
 
-The current release is **1.12.8**. All three apps check GitHub's latest release,
+The current release is **1.12.9**. All three apps check GitHub's latest release,
 verify the `sha256:` digest, and ask before installing.
 
 ## Architecture

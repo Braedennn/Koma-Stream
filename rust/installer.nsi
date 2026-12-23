@@ -13,12 +13,12 @@ InstallDir "$LOCALAPPDATA\Programs\Koma Rust"
 RequestExecutionLevel user
 SetCompressor /SOLID zlib
 BrandingText "Koma"
-VIProductVersion "1.12.8.0"
-VIAddVersionKey "ProductVersion" "1.12.8"
+VIProductVersion "1.12.9.0"
+VIAddVersionKey "ProductVersion" "1.12.9"
 VIAddVersionKey "ProductName" "Koma"
 VIAddVersionKey "FileDescription" "Koma for Windows Setup"
 VIAddVersionKey "LegalCopyright" "TotallyNoire"
-VIAddVersionKey "FileVersion" "1.12.8"
+VIAddVersionKey "FileVersion" "1.12.9"
 !define MUI_WELCOMEPAGE_TITLE "Welcome to Koma"
 !define MUI_WELCOMEPAGE_TEXT "Setup will install Koma for your Windows account. If Koma is open, Setup closes it.$\r$\n$\r$\nYour saved progress and sign-in will stay on this device."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Koma.exe"
@@ -38,7 +38,38 @@ VIAddVersionKey "FileVersion" "1.12.8"
   Pop $0
 !macroend
 
+; Without a folder page NSIS never checks the disk, and a full one cut node.exe
+; short, which left Koma unable to start. Setup unpacks to the temp folder before
+; copying, so it needs room for two copies.
+!macro NeedSpace PATH
+  ${GetRoot} "${PATH}" $3
+  ${Do}
+    ${DriveSpace} "$3\" "/D=F /S=M" $4
+    ${If} $4 >= $2
+      ${ExitDo}
+    ${EndIf}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Koma needs $2 MB of free space on drive $3 to install, but only $4 MB is free.$\r$\n$\r$\nFree up some space and choose Retry. Nothing has been changed yet." /SD IDCANCEL IDRETRY +2
+    Abort
+  ${Loop}
+!macroend
+
+; Windows has crashed Setup while saving a shortcut, leaving an empty file. Keep a
+; shortcut that works, and do this last so a crash cannot leave a partial update.
+!macro Shortcut LINK
+  StrCpy $1 0
+  FileOpen $0 "${LINK}" r
+  FileSeek $0 0 END $1
+  FileClose $0
+  ${If} $1 = 0
+    CreateShortcut "${LINK}" "$INSTDIR\Koma.exe"
+  ${EndIf}
+!macroend
+
 Function .onInit
+  SectionGetSize 0 $2
+  IntOp $2 $2 / 512
+  !insertmacro NeedSpace "$INSTDIR"
+  !insertmacro NeedSpace "$TEMP"
   ; Let Koma close the player and stop its bundled servers before overwriting files.
   ${GetParameters} $0
   ClearErrors
@@ -104,14 +135,14 @@ Section
   IfErrors +2
   Goto done
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\Koma Rust.lnk" "$INSTDIR\Koma.exe"
-  CreateShortcut "$DESKTOP\Koma Rust.lnk" "$INSTDIR\Koma.exe"
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "Koma (Rust)"
-  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "1.12.8"
+  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "1.12.9"
   WriteRegStr HKCU "${REGKEY}" "Publisher" "TotallyNoire"
   WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\Koma.exe"
   WriteRegStr HKCU "${REGKEY}" "InstallLocation" "$INSTDIR"
+  !insertmacro Shortcut "$SMPROGRAMS\Koma Rust.lnk"
+  !insertmacro Shortcut "$DESKTOP\Koma Rust.lnk"
   done:
 SectionEnd
 

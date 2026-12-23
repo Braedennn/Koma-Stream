@@ -1,4 +1,4 @@
-// Night mode: loud scenes come down, voices come up.
+// Night mode: loud parts come down, everything else keeps its level.
 // Shared by the site, Android WebView and the Windows media bridge.
 (() => {
   if (globalThis.KomaNightAudio) return;
@@ -7,15 +7,16 @@
   globalThis.KomaNightAudio = class {
     /** The effect itself, so a test can run it without a video. */
     static chain(ctx) {
-      const rumble = ctx.createBiquadFilter();
-      rumble.type = 'lowshelf'; rumble.frequency.value = 120; rumble.gain.value = -6;
-      const voice = ctx.createBiquadFilter();
-      voice.type = 'peaking'; voice.frequency.value = 2200; voice.Q.value = 0.7; voice.gain.value = 4;
-      const level = ctx.createDynamicsCompressor(); // brings its own make-up gain
-      level.threshold.value = -40; level.knee.value = 20; level.ratio.value = 5;
-      level.attack.value = 0.005; level.release.value = 0.3;
-      rumble.connect(voice).connect(level);
-      return { input: rumble, output: level };
+      const level = ctx.createDynamicsCompressor();
+      const threshold = -18, ratio = 8; // above normal speech
+      level.threshold.value = threshold; level.ratio.value = ratio; level.knee.value = 0;
+      level.attack.value = 0.005; level.release.value = 0.25;
+      // Web Audio's compressor always raises its output by 60% of the most it can
+      // cut, which made voices jump up. Take that out again.
+      const trim = ctx.createGain();
+      trim.gain.value = 10 ** (0.6 * threshold * (1 - 1 / ratio) / 20);
+      level.connect(trim);
+      return { input: level, output: trim };
     }
 
     constructor(video) {

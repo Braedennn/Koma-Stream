@@ -84,7 +84,7 @@ pub fn SettingsDialog() -> Element {
                         SettingsToggle { label: "Skip filler episodes", checked: settings.skip_filler, on_change: move |checked| context.update_saved(|saved| saved.settings.skip_filler = checked) }
                         p { class: "settings-note", "Koma goes straight to the next story episode. Filler stays in the list with a label, so you can still pick it. The labels come from MyAnimeList." }
                         SettingsToggle { label: "Night mode sound", checked: settings.night_mode, on_change: move |checked| context.update_saved(|saved| saved.settings.night_mode = checked) }
-                        p { class: "settings-note", "Loud scenes come down and voices come up, so you can watch late without reaching for the volume." }
+                        p { class: "settings-note", "Loud parts get quieter and everything else keeps its level, so you can watch late without reaching for the volume." }
                         SettingsToggle { label: "Autoplay when you open an episode", checked: settings.autoplay, on_change: move |checked| context.update_saved(|saved| saved.settings.autoplay = checked) }
                         SettingsToggle { label: "Play a preview when you point at a card", checked: settings.previews && !settings.reduce_motion, disabled: settings.reduce_motion, on_change: move |checked| context.update_saved(|saved| saved.settings.previews = checked) }
                         p { class: "settings-note", "A card plays its trailer while you point at it — with the pointer on a computer, with the focus on a television — and an episode in the list plays itself. The previews are silent." }
