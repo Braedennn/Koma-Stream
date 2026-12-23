@@ -121,24 +121,18 @@ html.tv .scroll-rail { display: none !important; }
 /* The place you are is filled in, not marked with a stripe: a television app
    says where you are with a pill, the way a set-top box does. */
 .tv-rail-item[aria-current="page"] {
-  color: var(--bg);
-  background: var(--text);
-  box-shadow: 0 10px 24px -14px rgba(0, 0, 0, .9);
+  color: var(--text);
+  background: var(--bg-3);
 }
 .tv-rail-item[aria-current="page"]::before { content: none; }
 .tv-rail-gap { flex: 1 1 auto; min-height: 16px; }
 
-/* The focus on the rail does not shout: it fills the item and lifts it a
-   little, the way a set-top box marks what is selected. */
-html.tv .tv-rail-item:is(:focus, .tv-focus) {
+/* White is where the remote is, here as on the page. */
+html.tv .tv-rail .tv-rail-item:is(:focus, .tv-focus) {
   outline: none;
-  background: var(--bg-3);
-  color: var(--text);
-  transform: translateX(3px);
-}
-html.tv .tv-rail-item[aria-current="page"]:is(:focus, .tv-focus) {
   background: var(--text);
   color: var(--bg);
+  transform: translateX(3px);
 }
 
 /* ---------- the cards on a television ---------- */
@@ -241,15 +235,13 @@ html.tv .btn:is(:focus, .tv-focus) {
   background: var(--accent);
   color: var(--accent-on);
   border-color: transparent;
-  box-shadow: none;
-}
-/* The button that is already filled turns hollow: it keeps the page's ground
-   and glows instead of gaining a hard edge. */
-html.tv .btn-primary:is(:focus, .tv-focus) {
-  background: var(--bg);
-  color: var(--text);
-  border-color: transparent;
   box-shadow: var(--tv-focus-glow);
+}
+/* One button on the screen is filled, and it is the one with the focus. A
+   main button that was filled all the time looked chosen when it was not. */
+html.tv .btn-primary:not(:focus, .tv-focus) {
+  --btn-ink: var(--text);
+  background: var(--bg-3);
 }
 /* The same story for every control whose selected state is a white fill - the
    theme picks, the subtitle languages, the schedule days, the browse filters:
@@ -272,6 +264,18 @@ html.tv .kp-audio button[aria-pressed="true"]:is(:focus, .tv-focus) {
   color: #0B0B0B;
   box-shadow: var(--tv-focus-glow);
 }
+/* And the same rule as the buttons: what is chosen but not under the remote
+   is quiet, and the one white pill is where the remote is. */
+html.tv :is(.seg-ctl button[aria-checked="true"], .lang-list button[aria-checked="true"], .day-btn[aria-selected="true"], .filter-tabs button[aria-selected="true"], .season-pills a[aria-current]):not(:focus, .tv-focus) {
+  background: var(--bg-3);
+  color: var(--text);
+}
+html.tv :is(.seg-ctl button, .lang-list button, .day-btn, .filter-tabs button, .season-pills a, .settings-categories button, .select-btn):is(:focus, .tv-focus) {
+  background: var(--accent);
+  color: var(--accent-on);
+  box-shadow: var(--tv-focus-glow);
+}
+html.tv :is(.day-btn, .filter-tabs button, .season-pills a, .select-btn, .seg-ctl button[aria-checked="true"]) :is(small, b, .n, .i) { color: inherit; }
 html.tv .skip:is(:focus, .tv-focus) {
   color: var(--primary-fg);
   box-shadow: var(--tv-focus-glow);
@@ -293,8 +297,7 @@ html.tv .tab:is(:focus, .tv-focus) {
 }
 /* The rows of the watch order and the season buttons: filled in, because
    they are rows of paper, not lines of text. */
-html.tv .wo-row:is(:focus, .tv-focus),
-html.tv .season-pills a:is(:focus, .tv-focus) {
+html.tv .wo-row:is(:focus, .tv-focus) {
   outline: none;
   background: var(--bg-3);
   box-shadow: var(--tv-focus-glow);
@@ -311,7 +314,9 @@ html.tv .poster:is(:focus, .tv-focus) {
 }
 /* The artwork lifts a little when it has the focus - but only a little: it
    has to keep clear of the title above it. */
-html.tv .card:is(:focus-within, .tv-focus) .poster-wrap { transform: translateY(-4px) scale(1.02); }
+html.tv .card:is(:focus-within, .tv-focus) .poster-wrap { transform: translateY(-4px) scale(1.045); }
+/* The cards around it step back, so the chosen one is found at a glance. */
+html.tv :is(.track, .grid):has(.card.tv-focus) .card:not(.tv-focus) > * { opacity: .55; }
 html.tv .card:is(:focus-within, .tv-focus) .poster img { transform: scale(1.04); }
 
 /* ---------- nothing waits for a pointer ---------- */
@@ -477,6 +482,11 @@ html.tv .poster { border-width: 2px; }
 html.tv .poster, html.tv .card-title, html.tv .ep-item a { scroll-margin: 56px 16px 112px 16px; }
 html.tv .badge { height: 30px; font-size: 15px; padding: 0 11px; }
 html.tv .badge.score .i { width: 14px; height: 14px; }
+/* A wall of posters is read by its pictures. The rating and the format belong
+   to the one being looked at; the sub and dub counts stay, because they decide
+   what is worth opening. */
+html.tv .badge.fmt, html.tv .badge.score { opacity: 0; transition: opacity .16s var(--ease); }
+html.tv .card:is(:focus-within, .tv-focus) :is(.badge.fmt, .badge.score) { opacity: 1; }
 /* Availability lines up beneath the side badges: combined SUB+DUB and SUB
    sit under the rating; a separate DUB sits under the format. */
 html.tv .card .poster-wrap > .aud-row {
@@ -652,6 +662,8 @@ html.tv .rows { gap: 56px; padding: clamp(24px, 3vw, 48px) 0 96px; }
    artwork lifts a little when the pad lands on it, and it has to keep clear
    of the words above. */
 html.tv .row-head { margin-bottom: 34px; }
+/* The title already says what the row is. */
+html.tv .row-head .section-title > span { display: none; }
 html.tv .link-btn { font-size: 18px; }
 html.tv .link-btn .i { width: 20px; height: 20px; }
 /* "View all" is a quiet label, not a card. On the television it lights up
@@ -733,6 +745,8 @@ html.tv .ep-body { padding: 16px 18px 18px; }
 html.tv .ep-body b { font-size: 17px; }
 html.tv .ep-body small { font-size: 14px; }
 html.tv .ep-tools { font-size: 16px; }
+/* On the left, over the first thing below them, where going up finds them. */
+html.tv .ep-tools, html.tv .sched-tools { flex-direction: row-reverse; justify-content: flex-end; }
 html.tv .genre-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
 html.tv .genre { height: 74px; font-size: 19px; padding: 0 22px; }
 

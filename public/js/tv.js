@@ -18,6 +18,7 @@ import { previewFocus, stopPreviews } from './preview.js';
 import { api } from './api.js';
 import { profileKey } from './profiles.js';
 import { mangaCard } from './manga-ui.js';
+import { columnOf, inColumn, pickInColumn } from './tv-grid.js';
 
 /* The television's focus targets. A card is pointed at through its artwork
    rather than through the title under it - from the sofa the poster is the
@@ -112,6 +113,9 @@ const openDialog = () => [...document.querySelectorAll('dialog[open]')].pop() ||
 const targets = () => {
   if (cached) return cached;
   const dlg = openDialog();
+  // The checkbox inside a switch is one invisible pixel, so its label is what
+  // the remote points at.
+  for (const s of document.querySelectorAll('#app label.switch:not([tabindex])')) s.tabIndex = 0;
   cached = [...document.querySelectorAll(TARGETS)]
     .filter(shown)
     .filter(el => !dlg || dlg.contains(el))
@@ -231,8 +235,16 @@ const rowLinkFor = el => {
   return link && shown(link) ? link : null;
 };
 
-/** How much two things stand side by side. */
-const hOverlap = (a, b) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l));
+/* Where a vertical press lands in a row that has an obvious answer: the button
+   that starts the show, the tab that is open, the option that is set. */
+const PICKED = '.d-actions .btn-primary, .hero-actions .btn-primary, [role="tab"][aria-selected="true"], [role="radio"][aria-checked="true"], .season-pills [aria-current]';
+
+/* The column a walk up or down started in. A short row or a wide one on the
+   way must not leave the viewer on the other side of the screen. */
+let column = { el: null, box: null };
+
+/* What the viewer was on when they stepped out to the rail. */
+let leftFrom = null;
 
 /* The rail down the side is a column of its own, not a row of the page.
    It is always on the left and always the same width, so the pad walks it
@@ -439,7 +451,11 @@ function move(dir) {
       focusEl(best, dir);
       return true;
     }
-    // Into the page: the thing nearest to the height of the item.
+    // Back into the page: where the viewer left it, or the button that starts
+    // the show, or the thing nearest to the height of the item.
+    const known = pageItems.includes(leftFrom) ? leftFrom
+      : pageItems.find(el => el.matches('.d-actions .btn-primary, .hero-actions .btn-primary'));
+    if (known) { focusEl(known, dir); return true; }
     const a = box(cur);
     const over = pageItems.filter(el => box(el).cx > a.cx);
     if (!over.length) return false;
@@ -473,21 +489,24 @@ function move(dir) {
 
   if (dir === 'right' || dir === 'left') {
     const row = rowOf(cur, all);
-    // "View all" is an action on the head of the row. Once it has the focus,
-    // sideways does not put the viewer back into the cards: up and down are
-    // the way in and out of it.
-    if (isRowLink(cur)) return true;
+    // "View all" stands at the end of its rail: right from the last card
+    // reaches it, and left goes back to that card.
+    if (isRowLink(cur)) {
+      const last = dir === 'left' && [...(cur.closest('.row')?.querySelectorAll('a.poster') || [])].filter(shown).pop();
+      if (last) focusEl(last, dir);
+      return true;
+    }
     // A rail is a lane of its own. Controls from the spotlight can overlap a
     // card on a television-sized canvas, but they are not part of the shows.
     const lane = laneOf(cur);
-    const pool = (row ? row.items : pageItems)
-      .filter(el => !isRowLink(el))
-      .filter(el => !lane || laneOf(el) === lane);
-    const along = pool.filter(el => {
-      if (el === cur) return false;
-      const b = box(el);
-      return dir === 'right' ? b.cx > a.cx : b.cx < a.cx;
-    });
+    const ahead = el => el !== cur && !isRowLink(el)
+      && (dir === 'right' ? box(el).cx > a.cx : box(el).cx < a.cx);
+    let along = (row ? row.items : pageItems).filter(el => ahead(el) && (!lane || laneOf(el) === lane));
+    // A panel beside this one can be laid out in rows of its own. It counts
+    // only when it really is beside: sideways never climbs to another row.
+    if (!along.length && !lane) {
+      along = pageItems.filter(el => ahead(el) && box(el).t < a.b && box(el).b > a.t);
+    }
     if (along.length) {
       // The next thing along the row: the one whose middle is nearest.
       const best = along.reduce((x, y) => (Math.abs(box(y).cx - a.cx) < Math.abs(box(x).cx - a.cx) ? y : x));
@@ -496,26 +515,17 @@ function move(dir) {
     }
     // The row ends.
     if (dir === 'left') {
-      // The rail is always there on the left: the item nearest to the height
-      // of the one the focus is leaving.
+      // The rail is always there on the left: the page the viewer is on, or
+      // the item nearest to the height of the one the focus is leaving.
       if (!railItems.length) return false;
-      const best = railItems.reduce((x, y) => (Math.abs(box(y).cy - a.cy) < Math.abs(box(x).cy - a.cy) ? y : x));
+      leftFrom = cur;
+      const best = railItems.find(el => el.matches('[aria-current]'))
+        || railItems.reduce((x, y) => (Math.abs(box(y).cy - a.cy) < Math.abs(box(x).cy - a.cy) ? y : x));
       focusEl(best, dir);
       return true;
     }
-    // The end of a rail is still the rail. The next category is reached with
-    // down, not by jumping out to a control on the far side of the screen.
-    if (lane) return true;
-    // To the right there is nothing on this row: take the next thing in that
-    // direction anywhere on the page - the closest one vertically, so the
-    // focus stays where the viewer is. "View all" never joins this walk.
-    const any = pageItems.filter(el => {
-      if (el === cur || isRowLink(el)) return false;
-      return box(el).cx > a.cx;
-    });
-    if (!any.length) return false;
-    const best = any.reduce((x, y) => (Math.abs(box(y).cy - a.cy) < Math.abs(box(x).cy - a.cy) ? y : x));
-    focusEl(best, dir);
+    const link = cur.closest('.rail') && rowLinkFor(cur);
+    if (link) focusEl(link, dir);
     return true;
   }
 
@@ -523,33 +533,23 @@ function move(dir) {
   // the same column.
   const down = dir === 'down';
   const row = rowOf(cur, all);
-
-  // Up from an anime goes to the "View all" in that row's head. It is not
-  // part of the sideways card walk, so it cannot interrupt it.
-  if (!down && !isRowLink(cur)) {
-    const link = rowLinkFor(cur) || row?.items.find(isRowLink);
-    if (link) {
-      focusEl(link, dir);
-      return true;
-    }
-  }
+  const col = column.el === cur ? column.box : columnOf(a, viewW());
+  const candidates = r => r.items.filter(el => el !== cur && !isRowLink(el) && !isHeroControl(el));
+  const land = items => {
+    const picked = items.find(el => el.matches(PICKED) && el.parentElement !== cur.parentElement);
+    const best = picked || items[pickInColumn(items.map(box), col)];
+    focusEl(best, dir);
+    // A picked button starts a column of its own: it is where the eye is now.
+    column = { el: picked ? null : best, box: col };
+    return true;
+  };
 
   // Down from "View all" returns to the anime under it, rather than skipping
   // the whole row.
   if (down && isRowLink(cur)) {
     const section = cur.closest('.row');
-    const cards = (row?.items || []).filter(el => el !== cur
-      && !isRowLink(el)
-      && !isHeroControl(el)
-      && (!section || section.contains(el)));
-    if (cards.length) {
-      const same = cards.filter(el => hOverlap(a, box(el)) > 0);
-      const best = same.length
-        ? same.reduce((x, y) => (hOverlap(a, box(y)) > hOverlap(a, box(x)) ? y : x))
-        : cards.reduce((x, y) => (Math.abs(box(y).cx - a.cx) < Math.abs(box(x).cx - a.cx) ? y : x));
-      focusEl(best, dir);
-      return true;
-    }
+    const cards = (row ? candidates(row) : []).filter(el => !section || section.contains(el));
+    if (cards.length) return land(cards);
   }
 
   // Down from the spotlight always enters the first rail of shows at its
@@ -564,49 +564,25 @@ function move(dir) {
     }
   }
 
-  // Up from "View all" goes to the show or category above it. The spotlight's
-  // little arrows are skipped: they control one picture and are not another
-  // category in the walk.
-  if (!down && isRowLink(cur)) {
-    const above = all.filter(r => r !== row && r.b < a.t + 4
-      && r.items.some(el => el !== cur && !isRowLink(el) && !isHeroControl(el)));
-    if (above.length) {
-      const near = above.slice().sort((x, y) => y.b - x.b);
-      const target = near.find(r => r.items.some(el => el !== cur && !isRowLink(el) && !isHeroControl(el) && hOverlap(a, box(el)) > 0)) || near[0];
-      const items = target.items.filter(el => el !== cur && !isRowLink(el) && !isHeroControl(el));
-      if (items.length) {
-        const same = items.filter(el => hOverlap(a, box(el)) > 0);
-        const best = same.length
-          ? same.reduce((x, y) => (hOverlap(a, box(y)) > hOverlap(a, box(x)) ? y : x))
-          : items.reduce((x, y) => (Math.abs(box(y).cx - a.cx) < Math.abs(box(x).cx - a.cx) ? y : x));
-        focusEl(best, dir);
-        return true;
-      }
-    }
-  }
+  // Words have nothing to point at, so reading on scrolls the page - and the
+  // way back scrolls it until the thing with the focus is on the screen again.
+  const read = () => {
+    if (openDialog()) return false;
+    const y = scrollY;
+    scrollBy(0, (down ? 0.6 : -0.6) * viewH());
+    return scrollY !== y;
+  };
+  if (!down && a.b < 0) return read();
 
-  const others = all.filter(r => r !== row && (down ? r.t > a.b - 4 : r.b < a.t + 4));
-  if (!others.length) return false;
   // The rows in that direction, nearest first.
-  const near = down
-    ? others.slice().sort((x, y) => x.t - y.t)
-    : others.slice().sort((x, y) => y.b - x.b);
+  const near = all
+    .filter(r => r !== row && (down ? r.t > a.b - 4 : r.b < a.t + 4) && candidates(r).length)
+    .sort((x, y) => (down ? x.t - y.t : y.b - x.b));
+  if (!near.length) return read();
   // The row that has something in the column the focus is in. A row that has
-  // nothing there - the arrows in the corner of the picture, say - is passed
-  // over: the viewer pressing down wants the thing below, not the thing in
-  // the far corner. "View all" is never chosen as a row's contents.
-  const inColumn = near.find(r => r.items.some(el => el !== cur && !isRowLink(el) && !isHeroControl(el) && hOverlap(a, box(el)) > 0));
-  const target = inColumn || near.find(r => r.items.some(el => el !== cur && !isRowLink(el) && !isHeroControl(el))) || near[0];
-  const items = target.items.filter(el => el !== cur && !isRowLink(el) && !isHeroControl(el));
-  if (!items.length) return false;
-  // The thing in the same column first; if the row has nothing there, the
-  // one nearest to it.
-  const same = items.filter(el => hOverlap(a, box(el)) > 0);
-  const best = same.length
-    ? same.reduce((x, y) => (hOverlap(a, box(y)) > hOverlap(a, box(x)) ? y : x))
-    : items.reduce((x, y) => (Math.abs(box(y).cx - a.cx) < Math.abs(box(x).cx - a.cx) ? y : x));
-  focusEl(best, dir);
-  return true;
+  // nothing there is passed over: the viewer pressing down wants the thing
+  // below, not the thing in the far corner.
+  return land(candidates(near.find(r => candidates(r).some(el => inColumn(box(el), col))) || near[0]));
 }
 
 /* ---------- the drop-downs ---------- */
@@ -1579,7 +1555,7 @@ function playerMove(dir) {
   // Full screen with the focus somewhere else in the picture: the time line
   // is the only place the pad goes.
   if (inFull) {
-    if (dir === 'down' && scrub && visible(scrub)) { focusEl(scrub); return true; }
+    if ((dir === 'down' || dir === 'up') && scrub && visible(scrub)) { focusEl(scrub); return true; }
     if (dir === 'left') { p.seekTo(Math.max(0, p.video.currentTime - 10)); return true; }
     if (dir === 'right') { p.seekTo(p.video.currentTime + 10); return true; }
     return true;
@@ -1609,7 +1585,7 @@ function activate() {
   if (openNativeSelect()) return true;
   // A settings switch: the centre button changes it. The row itself is the
   // television's target, because the real checkbox is only one pixel wide.
-  if (el?.matches?.('label.settings-toggle')) {
+  if (el?.matches?.('label.settings-toggle, label.switch')) {
     const input = el.querySelector('input[type="checkbox"]');
     if (input) { input.click(); return true; }
   }
@@ -1700,7 +1676,21 @@ export function tvKey(name) {
   const k = String(name || '').toLowerCase();
   // Any key wakes the player's controls: the remote is the pointer now, and
   // a control bar that only a mouse can bring back is no control bar at all.
-  window.komaPlayer?.wake?.();
+  const p = window.komaPlayer;
+  const asleep = p?.isFullscreen && !openDialog() && !!document.querySelector('.kplayer.idle');
+  p?.wake?.();
+  // While the controls are away nobody can see which one has the focus, so
+  // the press must not land on it: the middle button pauses, left and right
+  // seek, and up and down only bring the controls back.
+  if (asleep && ['up', 'down', 'left', 'right', 'center', 'enter'].includes(k)) {
+    focusEl((k === 'up' && playerOverlay()[0]) || p.el.scrub);
+    if (k === 'center' || k === 'enter') {
+      if (held) held = false;
+      else p.togglePlay();
+      return true;
+    }
+    return k === 'up' || k === 'down' || playerMove(k);
+  }
   // The manga reader owns the pad only while its page canvas has the focus.
   if (window.komaMangaReader?.key?.(k)) return true;
   if (k === 'up' || k === 'down' || k === 'left' || k === 'right') {
@@ -1920,12 +1910,10 @@ export function initTv() {
       }, 2500);
       return;
     }
-    // The detail page opens on the show itself: the button that starts it.
-    // Not on the breadcrumb - a television does not point at breadcrumbs,
-    // and the middle button on one goes home.
-    const watch = view?.querySelector('.d-actions .btn-primary');
-    if (watch) { focusEl(watch); return; }
-    const first = targets().find(t => view?.contains(t));
+    // The detail page opens on the button that starts the show, the schedule
+    // on today: whatever the page would pick, and else the first thing on it.
+    const mine = targets().filter(t => view?.contains(t));
+    const first = mine.find(t => t.matches(PICKED)) || mine[0];
     if (first) { focusEl(first); return; }
     $('#app')?.focus({ preventScroll: true });
   });
@@ -1953,10 +1941,12 @@ export function initTv() {
       // The episode drawer is open: its list keeps the focus even when the
       // stream starts underneath it.
       if (p.el?.drawer && !p.el.drawer.hidden) { focusPlayer(); return; }
-      // The picture is playing now, so the pad belongs on the controls: the
-      // play button is the one that is always there.
-      const playBtn = p.el?.play;
-      if (playBtn && visible(playBtn)) focusEl(playBtn);
+      // Pausing and playing again must not move the viewer off the control
+      // they are on. Otherwise the time line is the place to be: left and
+      // right seek there, and the middle button pauses.
+      const a = document.activeElement;
+      const scrub = p.el?.scrub;
+      if (!(inPlayer(a) && visible(a)) && scrub && visible(scrub)) focusEl(scrub);
     };
     p.video?.addEventListener('play', onPlay);
     if (p.video && !p.video.paused) onPlay();

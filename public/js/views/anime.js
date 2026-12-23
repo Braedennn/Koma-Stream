@@ -33,7 +33,9 @@ export async function anime(root, { params: [id], query, alive }) {
   const slot = readProgress()[a.id];
   const resume = slot && slot.ep && slot.t > 20 && slot.dur - slot.t > 30 && !seen.has(slot.ep) ? slot : null;
   const cast = a.characters?.edges || [];
-  const rel = (a.relations?.edges || []).filter(e => e.node);
+  const tv = document.documentElement.classList.contains('tv');
+  // Everything but anime links to another site, which a television cannot come back from.
+  const rel = (a.relations?.edges || []).filter(e => e.node && (!tv || e.node.type === 'ANIME'));
   const recs = (a.recommendations?.nodes || []).map(n => n.mediaRecommendation).filter(Boolean);
   const startable = a.status !== 'NOT_YET_RELEASED';
   const sc = take(a.id); // your private score/rewatch/note/tags, rendered into the panel below
@@ -54,7 +56,6 @@ export async function anime(root, { params: [id], query, alive }) {
   // remote, and the private notes of "My take" want a keyboard. The watch
   // button is the one action the remote needs - the trailer and the notes
   // are for the mouse.
-  const tv = document.documentElement.classList.contains('tv');
   root.innerHTML = `
     <section class="d-hero">
       <div class="d-backdrop${a.bannerImage ? '' : ' cover'}">
@@ -69,19 +70,21 @@ export async function anime(root, { params: [id], query, alive }) {
             : a.title.native ? `<p class="d-alt" lang="ja">${esc(a.title.native)}</p>` : ''}
           <div class="chips">
             ${score(a) ? `<span class="chip star">${icon('star')}${score(a)}</span>` : ''}
-            ${a.status === 'RELEASING' ? '<span class="chip live">Airing</span>' : a.status ? `<span class="chip">${esc(pretty(a.status))}</span>` : ''}
+            ${a.status === 'RELEASING' ? '<span class="chip live">Airing</span>' : a.status && !tv ? `<span class="chip">${esc(pretty(a.status))}</span>` : ''}
             ${a.format ? `<span class="chip">${icon(a.format === 'MOVIE' ? 'film' : 'tv')}${esc(pretty(a.format))}</span>` : ''}
             ${a.episodes ? `<span class="chip">${a.episodes} episodes</span>` : ''}
-            ${a.season ? `<a class="chip" href="/browse?season=${a.season}&year=${a.seasonYear}">${icon('calendar')}${esc(pretty(a.season))} ${a.seasonYear}</a>` : ''}
+            ${a.season ? (tv ? `<span class="chip">${icon('calendar')}${esc(pretty(a.season))} ${a.seasonYear}</span>`
+              : `<a class="chip" href="/browse?season=${a.season}&year=${a.seasonYear}">${icon('calendar')}${esc(pretty(a.season))} ${a.seasonYear}</a>`) : ''}
             <span class="chip aud-chips" data-audio-badge="${a.id}"></span>
-            ${rank ? `<span class="chip">${icon('trophy')}#${rank.rank} rated</span>` : ''}
-            ${(a.genres || []).map(g => `<a class="chip" href="/browse?genre=${encodeURIComponent(g)}">${esc(g)}</a>`).join('')}
+            ${rank && !tv ? `<span class="chip">${icon('trophy')}#${rank.rank} rated</span>` : ''}
+            ${tv ? (a.genres || []).slice(0, 3).map(g => `<span class="chip">${esc(g)}</span>`).join('') // on a television a link here is one more thing between the remote and the watch button
+              : (a.genres || []).map(g => `<a class="chip" href="/browse?genre=${encodeURIComponent(g)}">${esc(g)}</a>`).join('')}
           </div>
           ${desc ? `<p class="d-syn clamp">${esc(desc.replace(/\s*\n+\s*/g, ' '))}</p>` : ''}
           <div class="d-actions">
             ${startable ? (resume
               ? `<a class="btn btn-primary" href="/watch/${a.id}?ep=${resume.ep}&t=${Math.round(resume.t)}">${icon('play')}Continue Episode ${resume.ep} at ${fmt(resume.t)}</a>
-                 <a class="btn btn-ghost" href="/watch/${a.id}?ep=${resume.ep}">Episode ${resume.ep} from the start</a>`
+                 <a class="btn btn-ghost" href="/watch/${a.id}?ep=${resume.ep}">${tv ? 'Start over' : `Episode ${resume.ep} from the start`}</a>`
               : `<a class="btn btn-primary" href="/watch/${a.id}">${icon('play')}${seen.size ? 'Continue watching' : 'Watch now'}</a>`) : ''}
             ${listBtn(a.id)}
             ${yt && !tv ? `<button class="btn btn-ghost" type="button" data-trailer>${icon('film')}Trailer</button>` : ''}
@@ -250,6 +253,8 @@ function initTake(root, a) {
 }
 
 function overview(panel, a) {
+  // The links to other sites open inside the television app, with no way back.
+  const tv = document.documentElement.classList.contains('tv');
   const yt = ytId(a);
   const streams = (a.externalLinks || []).filter(l => l.type === 'STREAMING');
   const end = fuzzyDate(a.endDate);
@@ -277,11 +282,11 @@ function overview(panel, a) {
       ${tags.length ? `<section><h2 class="section-title">Tags</h2><div class="chips" style="margin:0">${tags.map(t => `<span class="chip">${esc(t.name)}</span>`).join('')}</div></section>` : ''}
     </div>
     <aside>
-      <div class="box"><h3>Where to watch</h3>${streams.length
+      ${tv ? '' : `<div class="box"><h3>Where to watch</h3>${streams.length
         ? `<div class="platforms">${streams.map(s => `<a class="platform" href="${esc(s.url)}" target="_blank" rel="noopener"${s.color ? ` style="--pc:${esc(s.color)}"` : ''}><span class="pdot"></span>${esc(s.site)}${icon('external')}</a>`).join('')}</div>`
-        : '<p class="muted" style="font-size:14px">No official streaming service is listed for this title yet.</p>'}</div>
+        : '<p class="muted" style="font-size:14px">No official streaming service is listed for this title yet.</p>'}</div>`}
       <div class="box"><h3>Details</h3><dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
-        <p style="margin-top:16px"><a class="link-btn" href="${esc(a.siteUrl)}" target="_blank" rel="noopener">View on AniList${icon('external')}</a></p></div>
+        ${tv ? '' : `<p style="margin-top:16px"><a class="link-btn" href="${esc(a.siteUrl)}" target="_blank" rel="noopener">View on AniList${icon('external')}</a></p>`}</div>
     </aside>
   </div>`;
 

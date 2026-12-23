@@ -106,7 +106,7 @@ E2:21:AD:FC:29:4A:BE:35:80:EC:85:68:ED:14:C8:4D:62:43:F7:40:32:B2:9A:D8:47:3D:78
 ```
 
 Version name and version code also live in that file. The current release is
-`1.12.9` / `11209`.
+`1.12.10` / `11210`.
 
 ## Updates
 
