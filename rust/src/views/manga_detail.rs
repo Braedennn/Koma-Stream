@@ -1,6 +1,7 @@
 use crate::{
     app::{AppContext, Route},
     components::{ErrorMessage, Loading},
+    icons::Icon,
     model::{pretty, string_at},
 };
 use dioxus::prelude::*;
@@ -72,12 +73,20 @@ fn render_details(context: AppContext, data: &Value, mut oldest_first: Signal<bo
         ordered.reverse();
     }
     rsx! {
-        section { class: "rust-detail",
-            if let Some(cover) = &cover { div { class: "rust-detail-backdrop", style: "background-image:url('{cover}')" } }
-            div { class: "rust-detail-body",
-                if let Some(cover) = &cover { img { class: "rust-detail-poster", src: "{cover}", alt: "Cover of {title}" } }
-                div { class: "rust-detail-copy",
-                    button { class: "btn btn-ghost btn-sm", onclick: move |_| context.navigate(Route::Manga), "← Manga" }
+        section { class: "d-hero",
+            div { class: "d-backdrop cover",
+                if let Some(cover) = &cover { img { class: "d-fill", src: "{cover}", alt: "" } }
+            }
+            div { class: "d-head",
+                div { class: "d-poster",
+                    if let Some(cover) = &cover { img { src: "{cover}", alt: "Cover of {title}" } }
+                }
+                div { class: "d-info",
+                    nav { class: "crumbs", aria_label: "Breadcrumb",
+                        a { href: "/manga", onclick: move |event| { event.prevent_default(); context.navigate(Route::Manga); }, "Manga" }
+                        Icon { name: "right" }
+                        span { {title.clone()} }
+                    }
                     h1 { {title.clone()} }
                     if let Some(alternate) = string_at(manga, &["altTitle"]) { p { class: "d-alt", {alternate} } }
                     div { class: "chips",
@@ -87,7 +96,7 @@ fn render_details(context: AppContext, data: &Value, mut oldest_first: Signal<bo
                         if let Some(chapter) = string_at(manga, &["lastChapter"]) { span { class: "chip", "Chapter {chapter}" } }
                         for tag in tags { span { class: "chip", {tag} } }
                     }
-                    if !description.is_empty() { p { class: "description", {description} } }
+                    if !description.is_empty() { p { class: "d-syn clamp", {description} } }
                     div { class: "d-actions",
                         if let Some(start) = &start {
                             button { class: "btn btn-primary", onclick: {
@@ -145,6 +154,7 @@ fn chapter_row(context: AppContext, chapter: &Value, current: Option<&str>) -> E
             span { class: "manga-chapter-number", "Chapter {number}" }
             span { class: "manga-chapter-name", {title} if !group.is_empty() { small { {group} } } }
             span { class: "manga-chapter-pages", if pages > 0 { "{pages} pages" } else { "" } }
+            span { class: "manga-chapter-state", Icon { name: "right" } }
         }
     }
 }

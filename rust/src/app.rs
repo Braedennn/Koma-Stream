@@ -352,7 +352,7 @@ fn Shell() -> Element {
         let route = context.state.read().route.clone();
         let hero = matches!(
             &route,
-            Route::Home | Route::Anime(_) | Route::AnimeTab(_, _)
+            Route::Home | Route::Anime(_) | Route::AnimeTab(_, _) | Route::MangaDetail(_)
         );
         let reader = matches!(&route, Route::Reader(_));
         let television = context.television;

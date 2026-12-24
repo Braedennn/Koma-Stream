@@ -13,6 +13,11 @@ html.fs-video { overflow: hidden; }
 html.in-app .title-drag { position:absolute; inset:0; z-index:-1; }
 .shelf-menu[popover] { margin:0; inset:auto; color:var(--text); }
 .hero-aud:not(:has(.aud)) { display:none; }
+/* These are links in the web app and buttons here, so the browser's button look has to go. */
+button.manga-chapter, button.reader-title { width: 100%; border-width: 0; background: none; text-align: left; cursor: pointer; }
+button.manga-chapter:not(:last-child) { border-bottom-width: 1px; }
+button.manga-chapter:is(:hover, :focus-visible) { background: var(--bg-2); }
+button.reader-title { padding: 0; }
 #__dx-toast { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }

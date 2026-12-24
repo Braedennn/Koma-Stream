@@ -13,12 +13,12 @@ InstallDir "$LOCALAPPDATA\Programs\Koma Rust"
 RequestExecutionLevel user
 SetCompressor /SOLID zlib
 BrandingText "Koma"
-VIProductVersion "1.13.0.0"
-VIAddVersionKey "ProductVersion" "1.13.0"
+VIProductVersion "1.13.1.0"
+VIAddVersionKey "ProductVersion" "1.13.1"
 VIAddVersionKey "ProductName" "Koma"
 VIAddVersionKey "FileDescription" "Koma for Windows Setup"
 VIAddVersionKey "LegalCopyright" "TotallyNoire"
-VIAddVersionKey "FileVersion" "1.13.0"
+VIAddVersionKey "FileVersion" "1.13.1"
 !define MUI_WELCOMEPAGE_TITLE "Welcome to Koma"
 !define MUI_WELCOMEPAGE_TEXT "Setup will install Koma for your Windows account. If Koma is open, Setup closes it.$\r$\n$\r$\nYour saved progress and sign-in will stay on this device."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Koma.exe"
@@ -136,7 +136,7 @@ Section
   Goto done
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "Koma (Rust)"
-  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "1.13.0"
+  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "1.13.1"
   WriteRegStr HKCU "${REGKEY}" "Publisher" "TotallyNoire"
   WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\Koma.exe"

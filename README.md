@@ -60,7 +60,7 @@ embedded players and picture-in-picture use the original video.
 | Android phone/tablet | `Koma-<version>-phone.apk` | [`android/`](android/README.md) |
 | Android TV | `Koma-<version>-tv.apk` | [`android/`](android/README.md) |
 
-The current release is **1.13.0**. All three apps check GitHub's latest release,
+The current release is **1.13.1**. All three apps check GitHub's latest release,
 verify the `sha256:` digest, and ask before installing.
 
 ## Architecture

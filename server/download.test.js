@@ -28,7 +28,7 @@ test('an episode arrives as one file, and a broken one never looks finished', as
     if (url.pathname === '/api/stream/watch') return res.end(JSON.stringify({ hlsProxyUrl: '/list', subtitles: [] }));
     if (url.pathname === '/list') return res.end('#EXTM3U\n#EXTINF:9,\n/p?1\n#EXTINF:9,\n/p?2\n#EXTINF:9,\n/p?3\n#EXTINF:9,\n/p?4\n#EXT-X-ENDLIST');
     if (broken && url.search === '?2') { res.writeHead(500, { 'Retry-After': '0.01' }); return res.end(); }
-    if (url.search === '?4') return void fetch(at('progress')).then(r => r.json()).then(body => { during = body.total; res.end('?4'); });
+    if (url.search === '?4') return void fetch(at('progress')).then(r => r.json()).then(body => { during = body.total; res.end('?4'); }).catch(() => res.destroy()); // the server may already be closing
     setTimeout(() => res.end(url.search), url.search === '?1' ? 60 : 0); // the first is the slowest
   });
   const realFetch = globalThis.fetch;
