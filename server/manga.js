@@ -1,5 +1,6 @@
 // MangaDex catalogue and chapter reader. The browser only talks to Koma's
 // fixed /api/manga routes; page requests never accept an arbitrary upstream URL.
+import { atsumaruChapter, atsumaruChapters, atsumaruPage, isAtsumaruChapter } from './atsumaru.js';
 import { isWeebCentralChapter, weebCentralChapter, weebCentralChapters, weebCentralPage } from './weebcentral.js';
 
 const API = 'https://api.mangadex.org';
@@ -162,8 +163,7 @@ function mapChapter(item) {
   };
 }
 
-export async function mangaChapters(id) {
-  assertId(id);
+async function mangaDexChapters(id) {
   const chapters = [];
   let total = 0;
   for (let offset = 0; offset < 1000; offset += 100) {
@@ -183,16 +183,41 @@ export async function mangaChapters(id) {
     total = Number(data.total) || (data.data || []).length;
     if ((data.data || []).length < 100 || offset + 100 >= total) break;
   }
-  if (!chapters.length) {
-    const fallback = await weebCentralChapters(await mangaDetails(id));
-    return { chapters: fallback, total: fallback.length };
+  return chapters;
+}
+
+const SOURCES = {
+  mangadex: mangaDexChapters,
+  weebcentral: async id => weebCentralChapters(await mangaDetails(id)),
+  atsumaru: async id => atsumaruChapters(await mangaDetails(id)),
+};
+
+/** One source's chapters, or with "auto" MangaDex's with the missing ones filled in. */
+export async function mangaChapters(id, source = 'auto') {
+  assertId(id);
+  if (source !== 'auto') {
+    if (!Object.hasOwn(SOURCES, source)) throw problem('Unknown manga source.', 400);
+    const chapters = await SOURCES[source](id);
+    return { chapters, total: chapters.length };
+  }
+  const [main, extra] = await Promise.all([
+    SOURCES.mangadex(id).then(async found => (found.length ? found : SOURCES.weebcentral(id))).catch(error => error),
+    SOURCES.atsumaru(id).catch(() => []),
+  ]);
+  if (main instanceof Error && !extra.length) throw main;
+  const chapters = main instanceof Error ? [] : main;
+  const have = new Set(chapters.map(item => Number(item.chapter || NaN)));
+  const missing = extra.filter(item => !have.has(Number(item.chapter)));
+  if (missing.length) {
+    chapters.push(...missing);
+    chapters.sort((a, b) => Number(b.chapter) - Number(a.chapter)); // newest first, oneshots last
   }
   return { chapters, total: chapters.length };
 }
 
 export async function mangaChapter(id) {
-  if (isWeebCentralChapter(id)) {
-    const { mangaId, chapter, urls } = await weebCentralChapter(id);
+  if (isWeebCentralChapter(id) || isAtsumaruChapter(id)) {
+    const { mangaId, chapter, urls } = await (isAtsumaruChapter(id) ? atsumaruChapter(id) : weebCentralChapter(id));
     return { mangaId, chapter, pages: urls.length, pageBase: `/api/manga/page/${id}/` };
   }
   assertId(id);
@@ -270,7 +295,8 @@ export async function mangaCover(id, file, size = '512') {
 export async function mangaPage(id, rawIndex, quality = 'data') {
   const index = integer(rawIndex, 1, 1, 2000);
   if (!['data', 'data-saver'].includes(quality)) throw problem('Unknown page quality.', 400);
-  const fallback = isWeebCentralChapter(id);
-  const url = fallback ? await weebCentralPage(id, index) : await pageLocation(id, index, quality);
+  const fallback = isWeebCentralChapter(id) || isAtsumaruChapter(id);
+  const url = isAtsumaruChapter(id) ? await atsumaruPage(id, index)
+    : fallback ? await weebCentralPage(id, index) : await pageLocation(id, index, quality);
   return downloadImage(url, fallback ? 'chapter page server' : 'MangaDex page server');
 }

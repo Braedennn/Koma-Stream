@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gql } from './anilist.js';
+import { showData } from './show-data.js';
 import { withProviders, providerWatch } from './stream-providers.js';
 import { rest as restSite } from './site-limit.js';
 import { AUDIO_LANG, audioLanguageName, chooseAudio, normalizeDubLang, trackLang } from './audio-lang.js';
@@ -81,7 +82,7 @@ const retryHeaders = r => r?.retryAfter ? { 'Retry-After': String(r.retryAfter) 
 /** JSON API passthrough: /api/stream/<rest> -> AniVault /api/<rest>. */
 const watchCache = new Map(); // "path?search" -> { at, status, body } — watch resolves take seconds upstream
 const inflight = new Map();   // same key -> pending { status, body }, so a prefetch and the real request share one resolve
-const WATCH_TTL = 60e3, WATCH_CAP = 64; // signed links can expire after 90 seconds
+const WATCH_TTL = 20e3, WATCH_CAP = 64; // signed links can expire after 90 seconds
 
 // The whole watch resolution has a budget. The browser gives up after two
 // minutes (public/js/streaming.js), and a player that says "couldn't get a
@@ -306,13 +307,23 @@ function languageFailure(want, unverified = false) {
  * entry and play it again. Koma works out which entry really holds the part
  * that was asked for, and refuses to play anything it cannot confirm.
  */
-const MEDIA = `id title{romaji english native} format episodes idMal
-  relations{edges{relationType node{id type format episodes idMal title{romaji english}}}}
-  streamingEpisodes{title thumbnail url site}`;
-
 async function mediaOf(id) {
-  const d = await gql(`query($id:Int){Media(id:$id,type:ANIME){${MEDIA}}}`, { id: Number(id) }, 3600);
+  // A busy AniList is asked three times with a pause in between, and a viewer
+  // cannot wait for that. The answer still lands in the cache for the next try.
+  const d = await firstAnswer(showData(Number(id)), 8000, null);
   return d?.Media || null;
+}
+
+/** What Koma already knows about a show, sent along so the streaming server does not ask AniList too. */
+function known(media) {
+  const { english, romaji } = media?.title || {};
+  if (!english && !romaji) return {};
+  return { title: english || romaji, ...(english && romaji && english !== romaji ? { altTitle: romaji } : {}), ...(media.idMal ? { knownMal: media.idMal } : {}) };
+}
+
+/** A failure that passes by itself. The player waits a moment and tries again. */
+export function tryAgainSoon(error) {
+  return { status: 429, retryAfter: 5, body: JSON.stringify({ error }), data: { error } };
 }
 
 const SEASON_FORMATS = ['TV', 'TV_SHORT', 'ONA'];
@@ -598,7 +609,7 @@ async function buildPlan(anilistId) {
   const media = await mediaOf(anilistId).catch(() => null);
   // The catalog could not be reached, so nothing about the part can be checked.
   // This plan is weak: it is never kept, so the next attempt tries again.
-  if (!media) return { ok: true, weak: true, options: [{ source: 'anikoto', offset: 0 }], episodes: [] };
+  if (!media) return { ok: true, weak: true, blind: true, options: [{ source: 'anikoto', offset: 0 }], episodes: [] };
   const title = media.title.english || media.title.romaji || media.title.native || '';
   const want = parseTitle(title);
   const count = media.episodes || 0;
@@ -613,19 +624,22 @@ async function buildPlan(anilistId) {
   // trusted when the site entry actually holds one episode: a title-only
   // match otherwise points at the parent TV series.
   const titleOnly = !media.idMal && oneOff && count <= 1;
+  const show = known(media);
   const continued = await continuedSpecialPart(media);
   if (continued) return {
     ok: true,
+    show,
     options: [{ source: 'anikoto', anikotoId: continued.slug, siteId: continued.slug, offset: continued.offset }],
     episodes: continued.episodes,
     fixed: true,
   };
 
-  const anik = await upstreamJson('/episodes', `?anilistId=${anilistId}&source=anikoto`, null, 60000).catch(() => null);
+  const anik = await upstreamJson('/episodes', `?${new URLSearchParams({ anilistId, source: 'anikoto', ...show })}`, null, 60000).catch(() => null);
   const entry = anik?.data;
   // Anikoto asked for a break. Leave it alone here too, and do not keep a plan
   // that was made without it.
   const resting = anik?.status === 429;
+  const down = !anik || anik.status >= 500;
   if (resting) restSite('anikoto.net', anik.retryAfter);
   // The episodes AniVault already fetched carry their source number and MAL
   // stamp in their id ("slug::num::ids::mal::timestamp"), so the entry can be
@@ -676,14 +690,17 @@ async function buildPlan(anilistId) {
     }
     if (episodes) {
       const titles = merged ? Promise.resolve(episodes) : ourTitles(media, episodes).catch(() => episodes);
-      return { ok: true, weak, options: [{ source: 'anikoto', siteId: entry.siteId, offset }], episodes, titles };
+      return { ok: true, weak, show, options: [{ source: 'anikoto', siteId: entry.siteId, offset }], episodes, titles };
     }
   }
 
   // The entry belongs to another part - or the streaming server has no entry
   // for this show at all. Find the ones that hold ours.
-  const later = await continuedSeasonPart(media, own);
-  const mine = later || await ourPart(media, want, count);
+  // The other source is asked at the same time: when Anikoto hangs, this is the answer.
+  const heavenJob = heavenPart(media, want, count).catch(() => null);
+  // It was just asked: more searches there would only be more waiting.
+  const later = down ? null : await continuedSeasonPart(media, own);
+  const mine = later || (down ? null : await ourPart(media, want, count));
   // Our part's episode titles, from whoever names them the same way the sites
   // do - the site's own entry first, then the episode list the database has.
   // The naming lookup runs in the background so it never holds up playback.
@@ -713,7 +730,7 @@ async function buildPlan(anilistId) {
     if (offset >= 0) options.push({ source: 'anikoto', siteId: entry?.siteId, offset });
   }
 
-  const heaven = await heavenPart(media, want, count);
+  const heaven = await heavenJob;
   if (heaven) options.push({ source: 'animeheaven', heavenId: heaven.id, siteId: heaven.id, offset: 0 });
 
   if (!options.length && resting) return { ok: false, error: entry?.error, busy: anik };
@@ -724,6 +741,11 @@ async function buildPlan(anilistId) {
     // And if the sites could not be reached at all, say that too: a network
     // that blocks them looks exactly like a show that is not there.
     const blocked = await sourceProblem();
+    // Only a site that answered can say the show is not there.
+    if (!mine && (down || blocked)) {
+      const busy = tryAgainSoon('The streaming sources did not answer.' + blocked);
+      return { ok: false, error: busy.data.error, busy };
+    }
     return {
       ok: false,
       error: (mine
@@ -731,7 +753,7 @@ async function buildPlan(anilistId) {
         : 'This part of the show could not be found on the streaming sources.') + blocked,
     };
   }
-  return { ok: true, weak: resting, options, titles, fixed: true };
+  return { ok: true, weak: resting || down, show, options, titles, fixed: true };
 }
 
 async function planFor(anilistId) {
@@ -796,6 +818,7 @@ async function resolveWatch(search, req, finished = () => false) {
   const room = Number.isFinite(askedMs) && askedMs > 0 ? askedMs : WATCH_BUDGET;
   const deadline = Date.now() + Math.max(5000, Math.min(WATCH_BUDGET, room - 8000));
   const options = [];
+  let blind = false;
   const anilistId = q.get('anilistId');
   if (anilistId) {
     // The plan says which entries really hold this part of the show, and how
@@ -806,6 +829,8 @@ async function resolveWatch(search, req, finished = () => false) {
     if (!plan) return timedOut('The streaming sources took too long to answer from this network.');
     if (plan.busy) return plan.busy;
     if (!plan.ok) return { status: 404, body: JSON.stringify({ error: plan.error }) };
+    blind = plan.blind;
+    for (const [name, value] of Object.entries(plan.show || {})) q.set(name, value);
     options.push(...(plan.options?.length ? plan.options : [{ source: q.get('source') || 'anikoto', offset: 0 }]));
   } else {
     options.push({ source: q.get('source') || 'anikoto', offset: 0 });
@@ -845,6 +870,9 @@ async function resolveWatch(search, req, finished = () => false) {
   if (ranOut) {
     return timedOut('The streaming sources took too long to answer from this network.');
   }
+
+  // Without AniList the show could not even be looked up: that is not a missing episode.
+  if (blind && (!last || last.status === 404)) return tryAgainSoon('AniList is busy, so Koma could not look up this show yet.');
 
   // Only a checked language mismatch with no playback failure can prove that
   // the requested audio is absent. A broken playlist is not a missing dub.

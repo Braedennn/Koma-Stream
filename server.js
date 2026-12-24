@@ -5,6 +5,7 @@ import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { download } from './server/download.js';
 import * as api from './server/api.js';
 import { proxyJson, proxyMedia, ping } from './server/streaming.js';
 import { desktopMediaHeaders, providerMedia } from './server/provider-media.js';
@@ -48,7 +49,7 @@ const API = [
   [/^\/api\/manga\/suggest$/, suggestManga],
   [/^\/api\/manga\/chapter\/([A-Za-z0-9_-]{1,80})$/i, (query, [id]) => mangaChapter(id)],
   [/^\/api\/manga\/([0-9a-f-]{36})$/i, (query, [id]) => mangaDetails(id)],
-  [/^\/api\/manga\/([0-9a-f-]{36})\/chapters$/i, (query, [id]) => mangaChapters(id)],
+  [/^\/api\/manga\/([0-9a-f-]{36})\/chapters$/i, (query, [id]) => mangaChapters(id, query.get('source') || 'auto')],
   [/^\/api\/media$/, api.many],
   [/^\/api\/media\/mal$/, api.mediaByMal],
   [/^\/api\/anime\/(\d+)$/, api.anime],
@@ -363,6 +364,7 @@ async function handle(req, res, { lan = false } = {}) {
     // Streaming-server passthrough routes come before the JSON API table.
     if (path.startsWith('/api/provider-media/')) return providerMedia(req, res, path);
     if (/^\/api\/proxy\/(hls|video|subtitle)$/.test(path)) return proxyMedia(req, res, path, url.search);
+    if (/^\/api\/download\/(info|video|subtitles|progress)$/.test(path)) return download(req, res, path.slice('/api/download/'.length), url.searchParams);
     if (path.startsWith('/api/stream/')) return proxyJson(req, res, path.slice('/api/stream'.length), url.search);
     if (path === '/api/stream-status') {
       const ok = await ping().catch(() => false);

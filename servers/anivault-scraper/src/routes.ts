@@ -1,14 +1,14 @@
 import { Router, Request, Response } from 'express';
 import axios from 'axios';
 import https from 'https';
-import { malToAnilist, getSiteIds, getSiteIdsByMal, searchAnilist, SiteIds } from './utils/mapper';
+import { malToAnilist, getSiteIds, getSiteIdsByMal, searchAnilist, KnownShow, SiteIds } from './utils/mapper';
 import { cacheStats } from './utils/cache';
 import { restLeft } from './utils/site-limit';
 import { resolveEmbed } from './resolvers/megacloud';
 
 import { getHeavenEpisodes, getHeavenServers, getHeavenStream } from './scrapers/animeheaven';
 import { getAnikotoEpisodes, getAnikotoServers, getAnikotoEmbedUrl } from './scrapers/anikoto';
-import { getDesidubEpisodes, getDesidubServers, getDesidubStream } from './scrapers/desidub';
+import { findDesidubSlug, getDesidubEpisodes, getDesidubServers, getDesidubStream } from './scrapers/desidub';
 import { getAnimeDetails, getEpisodes as getMalEpisodes, getEpisode as getMalEpisode, getAllEpisodes as getAllMalEpisodes, getCharacters, getCharacterDetails, getAnimePictures, getCharacterPictures, getAnimeThemes, getAnimeVideos, getRecommendations, searchAnime, getExternalLinks, getStreamingPlatforms, debugSearchHtml, MalEpisode } from './scrapers/mal';
 import { getSeasonNow, getTopBanners, getStreamingEpisodes, AniListStreamingEpisode, getAnimeImages as getAnilistAnimeImages } from './scrapers/anilist';
 import { getEpisodeThumbnail as getTmdbEpisodeThumbnail, getEpisodeData as getTmdbEpisodeData, getShowEpisodeCount as getTmdbEpisodeCount, getAnimeImages as getTmdbAnimeImages, extractSeasonHint } from './scrapers/tmdb';
@@ -110,6 +110,12 @@ function rewriteHlsPlaylist(req: Request, body: string, sourceUrl: string, ref?:
     .join('\n');
 }
 
+/** The title Koma sends along, so the show is not looked up on AniList again. */
+function knownShow(query: Request['query']): KnownShow | undefined {
+  if (typeof query.title !== 'string' || !query.title) return undefined;
+  return { title: query.title, altTitle: String(query.altTitle || '') || null, malId: Number(query.knownMal) || null };
+}
+
 async function resolveAlId(anilistId?: string, malId?: string): Promise<number | null> {
   if (anilistId) return parseInt(anilistId);
   if (malId) return malToAnilist(parseInt(malId)); // returns null (not throw) if AniList is down
@@ -120,10 +126,10 @@ async function resolveAlId(anilistId?: string, malId?: string): Promise<number |
 // (richer data: zoro/gogoanime via Anify); if AniList is
 // down/unreachable and we only have a malId, falls back to the MAL-only
 // path so search -> info -> episodes keeps working end to end.
-async function resolveSiteIds(anilistId?: string, malId?: string): Promise<SiteIds | null> {
+async function resolveSiteIds(anilistId?: string, malId?: string, known?: KnownShow): Promise<SiteIds | null> {
   const alId = await resolveAlId(anilistId, malId);
   if (alId) {
-    const info = await getSiteIds(alId);
+    const info = await getSiteIds(alId, known);
     if (info) return info;
   }
   if (malId) return getSiteIdsByMal(parseInt(malId));
@@ -142,11 +148,13 @@ async function fetchEpisodes(source: Source, siteIds: any, overrides: { heavenId
     // Anikoto names its entries its own way ("Rocky Joe 2" for "Tomorrow's Joe
     // 2"), so the caller can point at the entry it knows holds the part.
     const slug = overrides.anikotoId || (siteIds.siteIds?.anikoto as string | undefined);
+    if (!slug && siteIds.unsure) throw new Error('Anikoto did not answer');
     if (!slug) return { episodes: [], siteId: '', error: 'Not indexed on Anikoto' };
     return { episodes: await getAnikotoEpisodes(slug), siteId: slug };
   }
   if (source === 'desidub') {
-    const slug = overrides.desidubId || (siteIds.siteIds?.desidub as string | undefined);
+    const slug = overrides.desidubId || (siteIds.siteIds?.desidub as string | undefined)
+      || await findDesidubSlug(siteIds.title); // slow, so only looked up when it is asked for
     if (!slug) return { episodes: [], siteId: '', error: 'Not indexed on DesiDub' };
     return { episodes: await getDesidubEpisodes(slug), siteId: slug };
   }
@@ -225,7 +233,7 @@ router.get('/episodes', async (req: Request, res: Response) => {
       return res.json({ anilistId: null, malId: null, title: null, source, siteId: String(heavenId), count: episodes.length, episodes });
     }
 
-    const siteIds = await resolveSiteIds(anilistId as string, malId as string);
+    const siteIds = await resolveSiteIds(anilistId as string, malId as string, knownShow(req.query));
     if (!siteIds) return res.status(404).json({ error: 'Could not resolve site IDs' });
     const result = await fetchEpisodes(source as Source, siteIds, {
       heavenId: heavenId ? String(heavenId) : undefined,
@@ -302,7 +310,7 @@ async function watchHandler(req: Request, res: Response) {
   try {
     const siteIds = directHeavenId
       ? { anilistId: null, malId: null, title: null, siteIds: { animeheaven: id } }
-      : await resolveSiteIds(anilistId, malId);
+      : await resolveSiteIds(anilistId, malId, knownShow(req.query));
     if (!siteIds) return res.status(404).json({ error: 'Could not resolve anime' });
 
     const epResult = await fetchEpisodes(source as Source, siteIds, {
@@ -474,7 +482,7 @@ async function watchHandler(req: Request, res: Response) {
     });
   } catch (e) {
     console.error(`[/watch/${source}]`, e);
-    return sourceFailure(res, source, 500, { error: 'Stream fetch failed', detail: String(e) });
+    return sourceFailure(res, source, 502, { error: 'Stream fetch failed', detail: String(e) });
   }
 }
 

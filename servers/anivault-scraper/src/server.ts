@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import https from 'https';
 import express from 'express';
 import cors from 'cors';
 import rateLimit from 'express-rate-limit';
@@ -6,6 +7,11 @@ import { timingSafeEqual } from 'crypto';
 import routes from './routes';
 import discordRelay from './discord-relay';
 import imageMigrator from './image-migrator';
+
+// Android runs Node 18, which opens a new secure connection for every request. A
+// stream takes about fifteen in a row, so on a phone that is most of the wait.
+// These are the defaults newer versions of Node use.
+https.globalAgent = new https.Agent({ keepAlive: true, scheduling: 'lifo', timeout: 5000 });
 
 const app = express();
 const PORT = parseInt(process.env.PORT || '3000');

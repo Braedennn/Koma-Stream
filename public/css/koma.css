@@ -961,6 +961,10 @@ html.dlg-open, html.dlg-open body { overflow: hidden; }
 .modal-err { color: var(--live) !important; font-size: 13px !important; margin: -4px 0 0; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .modal .fine { font-size: 12.5px; margin: -4px 0 0; }
+.dl-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.dl-eps { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; max-height: min(300px, 40vh); overflow-y: auto; }
+.dl-eps button { height: 44px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--bg-1); color: var(--text-2); font: inherit; font-size: 14px; cursor: pointer; }
+.dl-eps button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-on); font-weight: 600; }
 .provider-choices { display: grid; gap: 10px; }
 .provider-choice {
   display: flex;
@@ -1569,6 +1573,7 @@ html.tv .kp-upscale span { font-size: calc(var(--cc-size, 18px) * 1.5); }
 .manga-details-panel { min-height: 320px; }
 .manga-chapters-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .manga-chapters-head h2 { font-size: 26px; }
+.manga-chapters-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
 .manga-chapters-head p { margin-top: 6px; color: var(--text-3); font-size: 13.5px; }
 .manga-chapter-list { border: 1px solid var(--line-2); border-radius: var(--r-lg); overflow: hidden; background: var(--bg); }
 .manga-chapter { display: grid; grid-template-columns: 120px minmax(0, 1fr) 80px 74px; align-items: center; gap: 18px; min-height: 70px; padding: 13px 18px; color: var(--text-2); text-decoration: none; border-bottom: 1px solid var(--line); transition: background .16s, color .16s; }
@@ -1713,7 +1718,8 @@ html.tv .kp-upscale span { font-size: calc(var(--cc-size, 18px) * 1.5); }
   .kp-nextcard { flex-wrap: wrap; max-width: calc(100% - 20px); }
   .btn-toggle .lbl { display: none; }
   .pb-left, .pb-right { width: 100%; }
-  .pb-left .btn, .pb-right .btn:not(.btn-toggle) { flex: 1; }
+  .pb-left .btn { flex: 1; }
+  .pb-right .btn:not(.btn-toggle) { flex: 1 1 40%; }
   .btn-toggle { padding-left: 12px; }
   .acct { margin-left: 0; }
   /* The sign-in button becomes an icon on a phone: the full phrase crowded

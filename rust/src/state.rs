@@ -172,6 +172,8 @@ pub struct Settings {
     pub manga_mode: ReaderMode,
     pub manga_fit: ReaderFit,
     pub tv_manga_fit: ReaderFit,
+    /// The chapter source of titles moved away from the automatic one.
+    pub manga_sources: BTreeMap<String, String>,
     pub reduce_motion: bool,
     pub theme: String,
     pub preferred_audio: String,
@@ -204,6 +206,7 @@ impl Default for Settings {
             manga_mode: ReaderMode::Paged,
             manga_fit: ReaderFit::Screen,
             tv_manga_fit: ReaderFit::Screen,
+            manga_sources: BTreeMap::new(),
             reduce_motion: false,
             theme: "dark".into(),
             preferred_audio: "sub".into(),

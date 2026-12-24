@@ -35,7 +35,7 @@ function read(url, headers) {
   return takeTurn(host, async () => {
     const res = await fetch(url, {
       headers: { 'User-Agent': UA, Accept: '*/*', ...headers },
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(8000),
     });
     if (res.status === 429 || res.status === 403) rest(host, res.headers.get('retry-after'));
     if (!res.ok) throw new Error(`${url} answered ${res.status}`);

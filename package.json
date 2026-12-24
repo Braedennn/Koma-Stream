@@ -1,6 +1,6 @@
 {
   "name": "koma",
-  "version": "1.12.10",
+  "version": "1.13.0",
   "description": "Koma: a local-first anime and manga app for Windows, Android phones and Android TV.",
   "private": true,
   "type": "module",

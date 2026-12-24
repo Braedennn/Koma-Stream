@@ -1,14 +1,8 @@
 // JSON endpoints. Every query lives here, so the browser never talks to AniList directly.
 import { gql, UpstreamError } from './anilist.js';
+import { CARD, MINI, showData } from './show-data.js';
 import { audioSnapshot } from './audio.js';
 import { dubIndexLoaded, ensureDubIndex, hasDub } from './dubindex.js';
-
-// The trailer rides along with every card: it is what a hovered card plays,
-// and it is a couple of dozen bytes per title next to the cover art.
-const CARD = `id idMal title{romaji english native} coverImage{extraLarge large medium color} bannerImage
-  format episodes averageScore popularity season seasonYear status description(asHtml:false)
-  genres studios(isMain:true){nodes{name}} nextAiringEpisode{episode airingAt} trailer{id site}`;
-const MINI = `id title{romaji english native} coverImage{large medium color} format episodes averageScore seasonYear trailer{id site}`;
 
 const SEASONS = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
 const FORMATS = ['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA', 'MUSIC'];
@@ -209,13 +203,7 @@ export async function mediaByMal(q) {
 }
 
 export async function anime(q, [id]) {
-  const d = await gql(`query($id:Int){Media(id:$id,type:ANIME){${CARD} idMal siteUrl status duration source favourites synonyms
-    startDate{year month day} endDate{year month day}
-    externalLinks{site url type color} streamingEpisodes{title thumbnail url site}
-    rankings{rank type allTime context} tags{name rank isMediaSpoiler isAdult}
-    relations{edges{relationType(version:2) node{id type format status title{romaji english} coverImage{medium color} trailer{id site}}}}
-    characters(perPage:12,sort:[ROLE,RELEVANCE]){edges{role node{id name{full} image{medium}} voiceActors(language:JAPANESE){name{full} image{medium}}}}
-    recommendations(perPage:12,sort:RATING_DESC){nodes{mediaRecommendation{${MINI}}}}}}`, { id: int(id, 1, 1e7) }, 900);
+  const d = await showData(int(id, 1, 1e7));
   if (!d.Media) throw new UpstreamError('No anime has that id.', 404);
   if (Array.isArray(d.Media.tags)) d.Media.tags = d.Media.tags.filter(safeTag);
   return d.Media;

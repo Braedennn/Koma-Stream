@@ -19,7 +19,10 @@ platform, no runtime dependencies, no console windows.
 
 - Live AniList catalogue: trending, seasonal, top 10, genres, search and
   suggestions
-- MangaDex catalogue with paged or continuous reading and local resume points
+- MangaDex catalogue with paged or continuous reading and local resume points,
+  and a chapter source switch: MangaDex, WeebCentral or Atsumaru
+- Episode downloads as MP4 on Windows and phones: one episode, a few or a whole
+  season, with separate subtitles where the source has them
 - Weekly airing schedule in your timezone
 - Local library, progress and preferences, with optional two-way AniList or
   MyAnimeList sync
@@ -57,7 +60,7 @@ embedded players and picture-in-picture use the original video.
 | Android phone/tablet | `Koma-<version>-phone.apk` | [`android/`](android/README.md) |
 | Android TV | `Koma-<version>-tv.apk` | [`android/`](android/README.md) |
 
-The current release is **1.12.10**. All three apps check GitHub's latest release,
+The current release is **1.13.0**. All three apps check GitHub's latest release,
 verify the `sha256:` digest, and ask before installing.
 
 ## Architecture
@@ -145,6 +148,7 @@ cargo test --manifest-path rust/Cargo.toml --locked
 - [AniList](https://anilist.co) — anime catalogue, schedules and tracking
 - [MangaDex](https://mangadex.org) — manga catalogue and hosted chapters
 - [WeebCentral](https://weebcentral.com) — exact-title chapter fallback
+- [Atsumaru](https://atsu.moe) — more manga chapters
 - [AniVault-Scraper](https://github.com/SH0MIK/Anivault-Scraper) — streaming API
 - [AllManga.to-API](https://github.com/walterwhite-69/AllManga.to-API) — catalogue API
 - [hls.js](https://github.com/video-dev/hls.js) — HLS playback

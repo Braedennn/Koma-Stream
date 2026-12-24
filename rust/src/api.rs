@@ -69,6 +69,14 @@ impl ApiClient {
         self.decode(response).await
     }
 
+    /// An answer that is read bit by bit, for as long as a whole episode takes.
+    pub async fn download(&self, path: &str) -> Result<reqwest::Response, ApiError> {
+        let response = self.client.get(self.absolute(path)).timeout(Duration::from_secs(6 * 3600))
+            .send().await.map_err(ApiError::network)?;
+        if response.status().is_success() { return Ok(response); }
+        Err(self.decode(response).await.unwrap_err())
+    }
+
     pub async fn post(&self, path: &str, body: &Value) -> Result<Value, ApiError> {
         let response = self
             .client
@@ -83,6 +91,8 @@ impl ApiClient {
 
     async fn decode(&self, response: reqwest::Response) -> Result<Value, ApiError> {
         let status = response.status();
+        let retry_after = response.headers().get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok()?.parse().ok());
         let body = response
             .text()
             .await
@@ -101,6 +111,7 @@ impl ApiClient {
         Err(ApiError {
             message,
             status: Some(status),
+            retry_after,
         })
     }
 }
@@ -109,6 +120,8 @@ impl ApiClient {
 pub struct ApiError {
     pub message: String,
     pub status: Option<StatusCode>,
+    /// Seconds a busy server asked to be left alone.
+    pub retry_after: Option<u64>,
 }
 
 impl ApiError {
@@ -120,6 +133,7 @@ impl ApiError {
                 "Can't reach the Koma server. Check that it's still running.".into()
             },
             status: None,
+            retry_after: None,
         }
     }
 }

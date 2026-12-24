@@ -1018,6 +1018,7 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                     }
                     div { class: "pb-right",
                         button { class: "btn btn-ghost btn-sm", r#type: "button", "data-room-open": true, title: "Watch together — share what you are watching", onclick: move |_| {document::eval("window.komaFeatures.openRoom()");}, Icon { name: "users" }, span { class: "lbl", "data-room-label": true, "Watch together" } }
+                        if cfg!(windows) { button { class: "btn btn-ghost btn-sm", r#type: "button", title: "Save episodes as video files", onclick: { let (kind, episodes) = (effective_audio.clone(), data.episodes.iter().filter(|entry| !entry.later).map(|entry| entry.n).collect::<Vec<_>>()); move |_| crate::download::open(crate::download::Offer { anime_id, kind: kind.clone(), episode: current, episodes: episodes.clone() }) }, Icon { name: "download" }, span { class: "lbl", {crate::download::label()} } } }
                         button { class: "btn btn-ghost btn-sm btn-toggle", r#type: "button", "data-pref": "autoNext", aria_label: "Autoplay next episode", aria_pressed: settings.auto_next, title: "Play the next episode when this one ends", onclick: move |_| context.update_saved(|saved| saved.settings.auto_next = !saved.settings.auto_next), Icon { name: "next" }, span { class: "lbl", "Autoplay" }, span { class: "tg", aria_hidden: "true" } }
                         button { class: "btn btn-ghost btn-sm btn-toggle", r#type: "button", "data-pref": "skip", aria_label: "Skip intro and outro", aria_pressed: settings.skip_intro || settings.skip_outro, title: "Jump past openings and endings automatically", onclick: move |_| {
                             let enabled = !(settings.skip_intro || settings.skip_outro);
@@ -1438,6 +1439,11 @@ enum StreamRequest {
     Recover(String),
 }
 
+/// Has Koma's server find a stream ahead of time; what it learns makes the real request quick.
+pub(super) async fn warm_stream(api: &ApiClient, anime_id: i64, episode: u32, kind: &str) {
+    let _ = resolve_stream(api, anime_id, episode, kind, StreamRequest::Normal).await;
+}
+
 async fn resolve_stream(
     api: &ApiClient,
     anime_id: i64,
@@ -1449,7 +1455,8 @@ async fn resolve_stream(
         "/api/stream/watch?source=anikoto&fallback=animeheaven&anilistId={anime_id}&ep={episode}&type={kind}"
     );
     if kind == "dub" { path.push_str("&dubLang=en"); }
-    if request != StreamRequest::Normal { path.push_str("&fresh=1"); }
+    let resume = request == StreamRequest::Resume;
+    if !resume && request != StreamRequest::Normal { path.push_str("&fresh=1"); }
     if let StreamRequest::Recover(server) = &request {
         if !server.is_empty() {
             path.push_str("&avoidServer=");
@@ -1457,14 +1464,20 @@ async fn resolve_stream(
         }
     }
     // Leave room for a cold local server to recover within the original minute.
-    let resume = request == StreamRequest::Resume;
     let wait = Duration::from_secs(if resume { 30 } else { 60 });
     let mut result = api.get_with_deadline(&path, wait).await;
     if resume && result.as_ref().is_err_and(|e| matches!(e.status,
         None | Some(StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT)
     )) {
         tokio::time::sleep(Duration::from_millis(500)).await;
+        path.push_str("&fresh=1");
         result = api.get_with_deadline(&path, wait - Duration::from_millis(500)).await;
+    }
+    // A busy source is not a missing episode: wait as long as it asks, then go on.
+    for _ in 0..3 {
+        let Err(ApiError { status: Some(StatusCode::TOO_MANY_REQUESTS), retry_after, .. }) = &result else { break };
+        tokio::time::sleep(Duration::from_secs(retry_after.unwrap_or(10).clamp(2, 20))).await;
+        result = api.get_with_deadline(&path, wait).await;
     }
     match result {
         Ok(data) => Ok(ResolvedStream { data, audio: kind.into() }),
@@ -1764,11 +1777,12 @@ mod tests {
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let api = ApiClient::new(format!("http://{}", server.local_addr().unwrap()));
         let worker = std::thread::spawn(move || {
-            for status in ["503 Service Unavailable", "200 OK"] {
+            // The prepared link first; only a retry asks for a new one.
+            for (status, fresh) in [("503 Service Unavailable", ""), ("200 OK", "&fresh=1")] {
                 let (mut socket, _) = server.accept().unwrap();
                 let mut lines = BufReader::new(&socket).lines().map_while(Result::ok);
                 let request = lines.next().unwrap();
-                assert!(request.contains("anilistId=42&ep=7&type=sub&fresh=1 "));
+                assert!(request.contains(&format!("anilistId=42&ep=7&type=sub{fresh} ")));
                 for line in lines { if line.is_empty() { break; } }
                 let body = r#"{"hlsProxyUrl":"/fixture.m3u8"}"#;
                 write!(socket, "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();

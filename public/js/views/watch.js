@@ -7,6 +7,7 @@ import { addToList, readProgress, setWatched, watchedSet, writeProgress, journal
 import { $, $$, big, card, episodeIndex, episodeTag, esc, icon, img, initRails, listBtn, name, plain, row, setTitle, toast, when, ytId } from '../ui.js';
 import { Player, ccLangPref, ensureHls, getPref, setPref } from '../player.js';
 import { streamWatch, getAudioPref, getDubLanguage, setAudioPref, initAudioBadges, audioCounts, dubLanguageName, normalizeDubLang } from '../streaming.js';
+import { openDownloads, paintDownload } from '../download.js';
 import { openSubtitleSearch } from '../subtitles.js';
 import { nextPart } from '../franchise.js';
 import { clearEpisodeContext, setEpisodeContext, stopPreviews } from '../preview.js';
@@ -29,12 +30,12 @@ export async function watch(root, { params: [id], query, alive }) {
   // Dub deep links always mean English, including links saved by older builds.
   const wantDubLang = query.get('type') === 'dub' ? normalizeDubLang(query.get('dubLang')) : getDubLanguage();
   const asked = Number(query.get('ep'));
-  // Only the explicit Continue link supplies a position. Start its fresh
+  // Only the explicit Continue link supplies a position. Start its
   // lookup here so the player shares it while the episode list loads.
   let askedAt = Math.max(0, Number(query.get('t')) || 0);
   if (asked) streamWatch({
     anilistId: Number(id), ep: asked, type: wantType, dubLang: wantDubLang, source: 'anikoto',
-    fresh: askedAt > 20, ms: askedAt > 20 ? 30000 : undefined,
+    ms: askedAt > 20 ? 30000 : undefined,
   }).catch(() => {});
 
   // Leaving the page stops the player and drops any stream still resolving.
@@ -100,6 +101,7 @@ export async function watch(root, { params: [id], query, alive }) {
         </div>
         <div class="pb-right">
           <button class="btn btn-ghost btn-sm" type="button" data-room-open title="Watch together — share what you are watching">${icon('users')}<span class="lbl" data-room-label>Watch together</span></button>
+          ${document.documentElement.classList.contains('tv') ? '' : `<button class="btn btn-ghost btn-sm" type="button" data-download title="Save episodes as video files">${icon('download')}<span class="lbl">Download</span></button>`}
           <button class="btn btn-ghost btn-sm btn-toggle" type="button" data-pref="autoNext" aria-label="Autoplay next episode" title="Play the next episode when this one ends">${icon('next')}<span class="lbl">Autoplay</span><span class="tg" aria-hidden="true"></span></button>
           <button class="btn btn-ghost btn-sm btn-toggle" type="button" data-pref="skip" aria-label="Skip intro and outro" title="Jump past openings and endings automatically">${icon('skip')}<span class="lbl">Skip intro &amp; outro</span><span class="tg" aria-hidden="true"></span></button>
         </div>
@@ -748,6 +750,7 @@ export async function watch(root, { params: [id], query, alive }) {
     } else seenBtn.hidden = true;
     const epTitle = ep.title && ep.title !== `Episode ${ep.n}` ? ` · ${ep.title}` : ''; // default titles say it twice otherwise
     $('.now .ep-line', root).textContent = ep ? `Episode ${ep.n}${a.episodes ? ` of ${a.episodes}` : ''}${epTitle}` : '';
+    paintDownload();
     syncAudioUI();
     refreshEpList();
   }
@@ -756,6 +759,11 @@ export async function watch(root, { params: [id], query, alive }) {
   root.addEventListener('click', e => {
     const roomBtn = e.target.closest('[data-room-open]');
     if (roomBtn) { openRoomDialog(); return; }
+
+    if (e.target.closest('[data-download]')) {
+      if (playable(ep)) openDownloads({ anilistId: a.id, ep: ep.n, type, episodes: aired.map(e => e.n) });
+      return;
+    }
 
     const modeBtn = e.target.closest('[data-mode]');
     if (modeBtn) { mode = modeBtn.dataset.mode; syncUrl(); updateUI(); syncPresence(); renderPlayerArea(); return; }

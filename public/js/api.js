@@ -50,7 +50,7 @@ export function sourceEpisodes(a) {
   if (!id) return Promise.resolve({ episodes: [], offset: 0 });
   if (!sourceEps.has(id)) {
     sourceEps.set(id, fetch(`/api/stream/episodes?anilistId=${id}&source=anikoto`, { signal: AbortSignal.timeout(25000) })
-      .then(r => r.json()).then(d => (Array.isArray(d.episodes) ? d : { episodes: [], offset: 0 }))
+      .then(r => r.json()).then(d => { if (!Array.isArray(d.episodes)) throw new Error(d.error); return d; })
       .catch(() => { sourceEps.delete(id); return { episodes: [], offset: 0 }; }));
   }
   return sourceEps.get(id);

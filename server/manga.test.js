@@ -337,3 +337,38 @@ test('page proxy returns a validated image from a MangaDex host', async t => {
   assert.equal(result.type, 'image/jpeg');
   assert.deepEqual(result.body, Buffer.from(bytes));
 });
+
+test('chapters MangaDex lacks come from Atsumaru, one release each, and can be read', async t => {
+  const id = uuid(60);
+  const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+  useFetch(t, async url => {
+    const requested = new URL(url);
+    if (requested.hostname === 'api.mangadex.org') {
+      if (requested.pathname === `/manga/${id}`) return json({ result: 'ok', data: mangaItem(id, 'Gap Manga') });
+      return json({ result: 'ok', total: 2, data: ['3', '1'].map((chapter, i) => ({ id: uuid(61 + i), attributes: { chapter, pages: 9, translatedLanguage: 'en' }, relationships: [] })) });
+    }
+    if (requested.hostname === 'cdn.atsu.moe') return new Response(bytes, { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
+    assert.equal(requested.origin, 'https://atsu.moe');
+    if (requested.pathname.startsWith('/collections/')) return json({ hits: [
+      { document: { id: 'other', title: 'Gap Manga Gaiden', medium: 'Comic' } },
+      { document: { id: 'a-b', title: 'Gap Manga', medium: 'Comic' } }] });
+    if (requested.pathname === '/api/manga/allChapters') {
+      assert.equal(requested.searchParams.get('mangaId'), 'a-b');
+      return json({ chapters: [{ id: 'small', scanlationMangaId: 's', number: 2 }, { id: 'c-2', scanlationMangaId: 'big', number: 2, title: 'Chapter 2: Middle' },
+        { id: 'c-1', scanlationMangaId: 'big', number: 1 }, { id: 'c-4', scanlationMangaId: 'big', number: 4 }] });
+    }
+    assert.equal(requested.searchParams.get('chapterId'), 'c-2');
+    return json({ readChapter: { id: 'c-2', number: 2, pages: [{ image: '/static/pages/c-2/one.avif' }] } });
+  });
+  const { chapters } = await mangaChapters(id);
+  assert.deepEqual(chapters.map(item => item.chapter), ['4', '3', '2', '1']);
+  assert.equal(chapters[3].id, uuid(62));
+  assert.equal(chapters[2].title, 'Middle');
+  const chapter = await mangaChapter(chapters[2].id);
+  assert.equal(chapter.mangaId, id);
+  assert.equal((await mangaPage(chapters[2].id, 1)).type, 'image/jpeg');
+  assert.equal((await mangaChapters(id, 'mangadex')).total, 2);
+  assert.equal((await mangaChapters(id, 'atsumaru')).total, 3);
+  await assert.rejects(mangaChapters(id, 'constructor'), error => error.status === 400);
+  await assert.rejects(mangaChapter('at-nope'), error => error.status === 400);
+});

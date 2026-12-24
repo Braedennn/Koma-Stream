@@ -6,16 +6,26 @@ use crate::{
 use dioxus::prelude::*;
 use serde_json::{Value, json};
 
+const SOURCES: [(&str, &str); 4] = [
+    ("auto", "Automatic"), ("mangadex", "MangaDex"), ("weebcentral", "WeebCentral"), ("atsumaru", "Atsumaru"),
+];
+
+pub(super) fn chosen_source(context: AppContext, id: &str) -> String {
+    context.state.peek().saved.settings.manga_sources.get(id).cloned().unwrap_or_else(|| "auto".into())
+}
+
 #[component]
 pub fn MangaDetails(id: String) -> Element {
     let context = use_context::<AppContext>();
+    let source = use_signal(|| chosen_source(context, &id));
     let request = use_resource(move || {
         let api = context.api;
         let id = id.clone();
+        let source = source();
         async move {
             let manga = api.get(&format!("/api/manga/{id}")).await?;
             let feed = api
-                .get(&format!("/api/manga/{id}/chapters"))
+                .get(&format!("/api/manga/{id}/chapters?source={source}"))
                 .await
                 .unwrap_or_else(|_| json!({ "chapters": [] }));
             Ok::<Value, crate::api::ApiError>(json!({ "manga": manga, "feed": feed }))
@@ -26,11 +36,11 @@ pub fn MangaDetails(id: String) -> Element {
     match &*snapshot {
         None => rsx! { Loading { label: "Opening manga…" } },
         Some(Err(error)) => rsx! { ErrorMessage { message: error.to_string() } },
-        Some(Ok(data)) => render_details(context, data, oldest_first),
+        Some(Ok(data)) => render_details(context, data, oldest_first, source),
     }
 }
 
-fn render_details(context: AppContext, data: &Value, mut oldest_first: Signal<bool>) -> Element {
+fn render_details(context: AppContext, data: &Value, mut oldest_first: Signal<bool>, mut source: Signal<String>) -> Element {
     let manga = &data["manga"];
     let id = string_at(manga, &["id"]).unwrap_or_default();
     let title = string_at(manga, &["title"]).unwrap_or_else(|| "Untitled manga".into());
@@ -93,10 +103,20 @@ fn render_details(context: AppContext, data: &Value, mut oldest_first: Signal<bo
         section { class: "panel manga-details-panel",
             div { class: "manga-chapters-head",
                 div { h2 { "Chapters" }, p { "English chapters available to read in Koma." } }
+                div { class: "manga-chapters-tools",
+                select { class: "btn btn-ghost btn-sm", aria_label: "Chapter source", onchange: move |event| {
+                    let (id, value) = (id.clone(), event.value());
+                    source.set(value.clone());
+                    context.update_saved(move |saved| {
+                        saved.settings.manga_sources.remove(&id);
+                        if value != "auto" { saved.settings.manga_sources.insert(id, value); }
+                    });
+                }, for (value, label) in SOURCES { option { value, selected: source() == value, "{label}" } } }
                 button { class: "btn btn-ghost btn-sm", onclick: move |_| oldest_first.toggle(), if oldest_first() { "Newest first" } else { "Oldest first" } }
+                }
             }
             if ordered.is_empty() {
-                div { class: "empty-state", h2 { "No English chapters yet" }, p { "No English chapters are available to read in Koma yet." } }
+                div { class: "empty-state", h2 { "No English chapters here" }, p { "No English chapters are available to read from this source yet." } }
             } else {
                 div { class: "manga-chapter-list", for chapter in ordered {
                     {chapter_row(context, &chapter, saved.as_ref().map(|entry| entry.chapter_id.as_str()))}

@@ -4,7 +4,9 @@ import { profileKey } from './profiles.js';
 
 const KEY = profileKey('koma.manga.v1');
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const CHAPTER_ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|wc-[0-9a-f]{32}-[0-9A-HJKMNP-TV-Z]{26})$/i;
+const CHAPTER_ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|wc-[0-9a-f]{32}-[0-9A-HJKMNP-TV-Z]{26}|at-[0-9a-f]{32}-\d{1,2}-[A-Za-z0-9_-]{2,40})$/i;
+export const MANGA_SOURCES = [['auto', 'Automatic'], ['mangadex', 'MangaDex'], ['weebcentral', 'WeebCentral'], ['atsumaru', 'Atsumaru']];
+const isSource = value => MANGA_SOURCES.some(([key]) => key === value);
 const HISTORY_CAP = 100;
 const READ_CAP = 2000;
 const integer = (value, fallback = 0) => Number.isInteger(Number(value)) && Number(value) >= 0 ? Number(value) : fallback;
@@ -38,9 +40,11 @@ function load() {
       tvFitVersion: 2,
       tvFit: saved?.tvFitVersion === 2 && saved?.tvFit === 'width' ? 'width' : 'screen',
       items,
+      // Only titles moved away from the automatic choice.
+      sources: Object.fromEntries(Object.entries(saved?.sources || {}).filter(([id, value]) => ID.test(id) && isSource(value))),
     };
   } catch {
-    return { mode: 'paged', fit: 'screen', tvFitVersion: 2, tvFit: 'screen', items: {} };
+    return { mode: 'paged', fit: 'screen', tvFitVersion: 2, tvFit: 'screen', items: {}, sources: {} };
   }
 }
 
@@ -70,6 +74,14 @@ export function setMangaFit(fit, television = false) {
   save();
   return value;
 }
+
+export const mangaSource = id => state.sources[id] || 'auto';
+export function setMangaSource(id, source) {
+  if (source === 'auto' || !isSource(source)) delete state.sources[id];
+  else state.sources[id] = source;
+  save();
+}
+export const mangaChaptersPath = id => `/manga/${id}/chapters${state.sources[id] ? `?source=${state.sources[id]}` : ''}`;
 
 export function mangaProgress(id) {
   const entry = state.items[id];

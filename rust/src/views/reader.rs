@@ -21,10 +21,11 @@ pub fn MangaReader(id: String) -> Element {
                 string_at(&chapter, &["mangaId"]).ok_or_else(|| crate::api::ApiError {
                     message: "This chapter has no manga details.".into(),
                     status: None,
+                    retry_after: None,
                 })?;
             let manga = api.get(&format!("/api/manga/{manga_id}")).await?;
             let feed = api
-                .get(&format!("/api/manga/{manga_id}/chapters"))
+                .get(&format!("/api/manga/{manga_id}/chapters?source={}", super::manga_detail::chosen_source(context, &manga_id)))
                 .await
                 .unwrap_or_else(|_| json!({ "chapters": [] }));
             Ok::<Value, crate::api::ApiError>(
@@ -87,7 +88,9 @@ fn ReaderLoaded(data: Value, chapter_id: String) -> Element {
         .unwrap_or_default();
     let index = chapters
         .iter()
-        .position(|entry| string_at(entry, &["id"]).as_deref() == Some(chapter_id.as_str()));
+        .position(|entry| string_at(entry, &["id"]).as_deref() == Some(chapter_id.as_str()))
+        // Opened from another source than the chosen one: go on from the same chapter number.
+        .or_else(|| chapters.iter().position(|entry| string_at(entry, &["chapter"]).is_some_and(|number| number == chapter_number)));
     let newer = index
         .filter(|index| *index > 0)
         .and_then(|index| chapters.get(index - 1))

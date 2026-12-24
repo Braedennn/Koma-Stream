@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { test } from 'node:test';
+import { bestVariant, download, fileName, pieces, toSrt } from './download.js';
+
+test('pieces keep their order, and streams that would make a broken file are refused', () => {
+  const base = 'http://k/api/proxy/hls?url=x';
+  const list = '#EXTM3U\n#EXTINF:9,\n/a?1\n#EXTINF:9,\n/a?2\n#EXT-X-ENDLIST';
+  assert.deepEqual(pieces(list, base), { list: ['http://k/a?1', 'http://k/a?2'], ext: 'ts' });
+  assert.deepEqual(pieces(list.replace('#EXTINF', '#EXT-X-MAP:URI="/init"\n#EXTINF'), base).list[0], 'http://k/init');
+  assert.throws(() => pieces(list.replace('#EXTINF', '#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF'), base));
+  assert.throws(() => pieces(list.replace('#EXT-X-ENDLIST', ''), base));
+  assert.equal(bestVariant('#EXTM3U\n#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=9,BANDWIDTH=1\n/low\n#EXT-X-STREAM-INF:BANDWIDTH=5\n/high', base), 'http://k/high');
+  assert.throws(() => bestVariant('#EXT-X-MEDIA:TYPE=AUDIO,URI="/a"\n#EXT-X-STREAM-INF:BANDWIDTH=5\n/v', base));
+});
+
+test('subtitles become SubRip and names are safe on every system', () => {
+  assert.equal(toSrt('WEBVTT\n\nSTYLE\n::cue{}\n\n1\n00:01.500 --> 00:02.000 line:90%\nHi\nyou\n\n01:00:03.000 --> 01:00:04.000\nBye'),
+    '1\n00:00:01,500 --> 00:00:02,000\nHi\nyou\n\n2\n01:00:03,000 --> 01:00:04,000\nBye\n');
+  assert.equal(fileName('Re:Zero / "A"?', 3, 'dub'), 'Re Zero A - Episode 3 (Dub)');
+});
+
+test('an episode arrives as one file, and a broken one never looks finished', async t => {
+  let broken = false, during;
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://k');
+    if (url.pathname.startsWith('/api/download/')) return download(req, res, url.pathname.slice(14), url.searchParams);
+    if (url.pathname === '/api/stream/watch') return res.end(JSON.stringify({ hlsProxyUrl: '/list', subtitles: [] }));
+    if (url.pathname === '/list') return res.end('#EXTM3U\n#EXTINF:9,\n/p?1\n#EXTINF:9,\n/p?2\n#EXTINF:9,\n/p?3\n#EXTINF:9,\n/p?4\n#EXT-X-ENDLIST');
+    if (broken && url.search === '?2') { res.writeHead(500, { 'Retry-After': '0.01' }); return res.end(); }
+    if (url.search === '?4') return void fetch(at('progress')).then(r => r.json()).then(body => { during = body.total; res.end('?4'); });
+    setTimeout(() => res.end(url.search), url.search === '?1' ? 60 : 0); // the first is the slowest
+  });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (url, options) => (String(url).includes('anilist.co') ? Promise.resolve(new Response('{"data":{"Media":{"title":{"english":"Show"}}}}')) : realFetch(url, options));
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => { globalThis.fetch = realFetch; server.close(); server.closeAllConnections(); });
+  const at = part => `http://127.0.0.1:${server.address().port}/api/download/${part}?anilistId=1&ep=2&type=sub`;
+  assert.deepEqual(await (await fetch(at('info'))).json(), { name: 'Show - Episode 2 (Sub).ts', subtitles: null });
+  const file = await fetch(at('video'));
+  assert.match(file.headers.get('content-disposition'), /filename="Show - Episode 2 \(Sub\)\.ts"/);
+  assert.equal(await file.text(), '?1?2?3?4');
+  assert.equal(during, 8); // four pieces of two bytes, told before the last has arrived
+  assert.equal((await (await fetch(at('progress'))).json()).total, null);
+  broken = true;
+  await assert.rejects(fetch(at('video')).then(r => r.text()));
+});

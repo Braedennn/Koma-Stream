@@ -60,6 +60,24 @@ pub fn AnimeDetails(id: i64, #[props(default)] initial_tab: Option<String>) -> E
         let api = context.api;
         async move { load_audio_badges(api, id).await }
     });
+    // Finding a stream is the slow part of starting an episode, so the one the watch
+    // button opens is looked up while the page is being read. Passing through costs nothing.
+    let library = use_context::<crate::account::Account>().library;
+    use_resource(move || {
+        let startable = matches!(&*request.read(), Some(Ok(raw)) if raw["status"] != "NOT_YET_RELEASED");
+        async move {
+            if !startable { return; }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            let (episode, kind) = {
+                let saved = library.peek();
+                let watched = saved.watched_episodes(id);
+                let episode = resume_slot(&saved, id).map(|slot| slot.ep)
+                    .unwrap_or_else(|| (1..).find(|n| !watched.contains(n)).unwrap_or(1));
+                (episode, if context.state.peek().saved.settings.preferred_audio == "dub" { "dub" } else { "sub" })
+            };
+            super::watch::warm_stream(context.api, id, episode, kind).await;
+        }
+    });
     let order_request = use_resource(move || {
         let api = context.api;
         let raw = request.read().clone();

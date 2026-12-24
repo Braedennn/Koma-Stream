@@ -1,6 +1,7 @@
 package com.koma.app;
 
 import android.app.Activity;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
@@ -9,8 +10,10 @@ import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.speech.RecognizerIntent;
 import android.util.Log;
 import android.view.KeyEvent;
@@ -22,6 +25,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.MimeTypeMap;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -37,13 +41,17 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Koma on Android: start the Node runtime (which hosts the site and its
@@ -56,6 +64,9 @@ public class MainActivity extends Activity {
   private static WifiManager.MulticastLock roomMulticastLock;
 
   private WebView webView;
+  private boolean immersive;
+  private final AtomicBoolean downloading = new AtomicBoolean();
+  private volatile boolean stopDownload;
   private FrameLayout rootLayout;
   private String pendingAuthCallback;
   private OAuthCallbackServer oauthCallbackServer;
@@ -175,6 +186,15 @@ public class MainActivity extends Activity {
     webView = new WebView(this);
     rootLayout.addView(webView, new FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    if (!BuildConfig.IS_TV) rootLayout.setOnApplyWindowInsetsListener((view, insets) -> {
+      // The page starts below the status bar, and fills the screen in fullscreen video.
+      boolean r = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R;
+      int top = r ? insets.getInsets(WindowInsets.Type.statusBars()).top : insets.getSystemWindowInsetTop();
+      view.setPadding(0, immersive ? 0 : top, 0, 0);
+      // Rotating or a system dialog can bring the bars back over the video.
+      if (r && immersive && insets.isVisible(WindowInsets.Type.statusBars())) applyImmersive(true);
+      return insets;
+    });
     setContentView(rootLayout);
 
     String updateApi = BuildConfig.DEBUG
@@ -510,6 +530,69 @@ public class MainActivity extends Activity {
     dispatchVoiceSearch(token, text, error);
   }
 
+  private void downloadEvent(String json) {
+    runOnUiThread(() -> {
+      if (onKomaPage()) webView.evaluateJavascript("window.__komaDownload&&window.__komaDownload(" + json + ")", null);
+    });
+  }
+
+  private long freeSpace() {
+    File folder = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+    return folder == null ? Long.MAX_VALUE : folder.getUsableSpace();
+  }
+
+  private void saveDownload(String url, String name) throws Exception {
+    boolean shared = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
+    Uri entry = null;
+    File file = null;
+    HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+    try {
+      connection.setReadTimeout(180000);
+      if (connection.getResponseCode() != 200) throw new java.io.IOException("status " + connection.getResponseCode());
+      OutputStream output;
+      if (shared) {
+        String type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(name.lastIndexOf('.') + 1));
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, type == null ? "application/octet-stream" : type);
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Koma");
+        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        entry = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+        output = entry == null ? null : getContentResolver().openOutputStream(entry);
+      } else {
+        // Older Android would need a storage permission for the shared folder.
+        file = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), name);
+        output = new FileOutputStream(file);
+      }
+      if (output == null) throw new java.io.IOException("no place to save the file");
+      try (OutputStream out = output; InputStream in = connection.getInputStream()) {
+        byte[] buffer = new byte[65536];
+        long total = 0, told = 0;
+        for (int n; (n = in.read(buffer)) > 0; ) {
+          if (stopDownload) throw new java.io.InterruptedIOException("stopped");
+          out.write(buffer, 0, n);
+          total += n;
+          if (total - told >= 5_000_000) {
+            told = total;
+            downloadEvent("{\"mb\":" + total / 1_000_000 + ",\"free\":" + freeSpace() + "}");
+          }
+        }
+      }
+      if (shared) {
+        ContentValues ready = new ContentValues();
+        ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        getContentResolver().update(entry, ready, null, null);
+      }
+    } catch (Exception e) {
+      // Half an episode is no use to anyone, and it takes up space.
+      if (entry != null) getContentResolver().delete(entry, null, null);
+      if (file != null) file.delete();
+      throw e;
+    } finally {
+      connection.disconnect();
+    }
+  }
+
   /** The version, read by the page: the footer reports the app, not "web". */
   private class KomaBridge {
     @JavascriptInterface
@@ -531,6 +614,43 @@ public class MainActivity extends Activity {
         try { startActivityForResult(intent, save ? SAVE_BACKUP : OPEN_BACKUP); }
         catch (RuntimeException e) { finishBackup(null, "The Android file picker is unavailable."); }
       });
+    }
+
+    /** Saves [[path, name], ...] from Koma's own server, one episode at a time. */
+    @JavascriptInterface
+    public boolean download(String input) {
+      if (BuildConfig.IS_TV || activePort <= 0 || !downloading.compareAndSet(false, true)) return false;
+      final int port = activePort;
+      stopDownload = false;
+      new Thread(() -> {
+        String event;
+        try {
+          JSONArray files = new JSONArray(input);
+          for (int i = 0; i < files.length(); i++) {
+            String path = files.getJSONArray(i).getString(0);
+            if (!path.startsWith("/api/download/")) throw new IllegalArgumentException("Unexpected download path");
+            try {
+              saveDownload("http://127.0.0.1:" + port + path, new File(files.getJSONArray(i).getString(1)).getName());
+            } catch (Exception e) {
+              if (i == 0) throw e; // the video is what was asked for; it is still good without its subtitles
+              trace(MainActivity.this, "subtitles not saved: " + e);
+            }
+          }
+          event = "{\"done\":\"" + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? "Downloads/Koma"
+              : "Android/data/" + getPackageName() + "/files/Download") + "\"}";
+        } catch (Exception e) {
+          trace(MainActivity.this, "download failed: " + e);
+          event = "{\"error\":\"The download stopped. Check your connection, then try again.\",\"full\":" + (freeSpace() < 20_000_000) + "}";
+        }
+        downloading.set(false); // first, as the page answers by asking for the next episode
+        downloadEvent(event);
+      }, "koma-download").start();
+      return true;
+    }
+
+    @JavascriptInterface
+    public void stopDownload() {
+      stopDownload = true;
     }
 
     @JavascriptInterface
@@ -693,11 +813,21 @@ public class MainActivity extends Activity {
     }
   }
 
+  @Override
+  public void onWindowFocusChanged(boolean focused) {
+    super.onWindowFocusChanged(focused);
+    if (focused && immersive) applyImmersive(true);
+  }
+
   /** Hide or show the system bars around the app. */
   private void applyImmersive(boolean on) {
     // A television has no bars of its own: they stay out of the way for
     // good, whether the picture is full screen or not.
     if (BuildConfig.IS_TV && !on) return;
+    if (immersive != on) {
+      immersive = on;
+      rootLayout.requestApplyInsets();
+    }
     View decor = getWindow().getDecorView();
     if (on) {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

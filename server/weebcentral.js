@@ -62,7 +62,7 @@ function attributes(source) {
 const text = html => decodeHtml(String(html || '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 const anchors = html => [...String(html || '').matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)]
   .map(match => ({ attributes: attributes(match[1]), html: match[2] }));
-const normalizeTitle = title => String(title || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+export const normalizeTitle = title => String(title || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '');
 const releaseNumber = label => String(label || '').match(/\b(?:Chapter|Episode|Punch|Mag Version|Official Scans)\s+(\d+(?:\.\d+)?)\b/i)?.[1] || '';
 const releaseKind = label => String(label || '').match(/\b(Chapter|Episode|Punch|Mag Version|Official Scans)\s+\d+(?:\.\d+)?\b/i)?.[1]?.toLowerCase() || '';

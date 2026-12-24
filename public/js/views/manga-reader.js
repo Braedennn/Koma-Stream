@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { mangaFit, mangaMode, saveMangaPage, setMangaFit, setMangaMode } from '../manga-store.js';
+import { mangaChaptersPath, mangaFit, mangaMode, saveMangaPage, setMangaFit, setMangaMode } from '../manga-store.js';
 import { chapterLabel } from '../manga-ui.js';
 import { setActivity } from '../presence.js';
 import { $, $$, esc, icon, setTitle } from '../ui.js';
@@ -10,11 +10,13 @@ export async function mangaReader(root, { params: [id], query, alive }) {
   if (!alive() || !data.mangaId) return;
   const [manga, feed] = await Promise.all([
     api(`/manga/${data.mangaId}`),
-    api(`/manga/${data.mangaId}/chapters`).catch(() => ({ chapters: [] })),
+    api(mangaChaptersPath(data.mangaId)).catch(() => ({ chapters: [] })),
   ]);
   if (!alive()) return;
   const chapters = feed.chapters || [];
-  const index = chapters.findIndex(chapter => chapter.id === id);
+  let index = chapters.findIndex(chapter => chapter.id === id);
+  // Opened from another source than the chosen one: go on from the same chapter number.
+  if (index < 0 && data.chapter.chapter) index = chapters.findIndex(chapter => Number(chapter.chapter) === Number(data.chapter.chapter));
   // The feed is newest first: the next chapter is the item before this one.
   const newer = index > 0 ? chapters[index - 1] : null;
   const older = index >= 0 ? chapters[index + 1] || null : null;

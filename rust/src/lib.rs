@@ -1,6 +1,7 @@
 mod account;
 pub mod api;
 mod audio;
+mod download;
 mod integrations;
 pub mod app;
 pub mod components;

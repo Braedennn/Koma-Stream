@@ -1,6 +1,7 @@
 import { api, airingSchedule, episodeFlags, sourceEpisodes, seasonChain, watchOrder } from '../api.js';
 import { addRewatch, readProgress, setNote, setScore, setTags, take, watchedSet } from '../store.js';
 import { fmt } from '../player.js';
+import { getAudioPref, getDubLanguage, streamWatch } from '../streaming.js';
 import { isLitePhone, motionAllowed } from '../motion.js';
 import { presenceAnime, setActivity } from '../presence.js';
 import {
@@ -146,6 +147,14 @@ export async function anime(root, { params: [id], query, alive }) {
   $('[data-trailer]', root)?.addEventListener('click', () => show('overview', { scroll: true, play: true }));
   initTake(root, a);
   show(tab);
+
+  // Finding a stream is the slow part of starting an episode, so the one the watch
+  // button opens is looked up while the page is being read. Passing through costs nothing.
+  if (startable) setTimeout(() => {
+    if (!alive()) return;
+    const ep = slot?.ep && !seen.has(slot.ep) ? slot.ep : episodeIndex(a, []).find(e => !e.later && !seen.has(e.n))?.n || 1;
+    streamWatch({ anilistId: a.id, ep, type: getAudioPref(), dubLang: getDubLanguage(), source: 'anikoto' }).catch(() => {});
+  }, 1000);
 
   // The watch order needs its own walk, so it fills the tab count in later — or drops the tab
   // entirely when this title turns out to stand alone.

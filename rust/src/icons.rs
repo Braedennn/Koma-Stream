@@ -101,6 +101,7 @@ pub fn Icon(name: String) -> Element {
         "pip" => {
             "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2.5\"/><rect x=\"12\" y=\"11.5\" width=\"7\" height=\"5.5\" rx=\"1.4\" fill=\"currentColor\" stroke=\"none\"/>"
         }
+        "download" => "<path d=\"M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14\"/>",
         "skip" => {
             "<path d=\"M4 6l7.2 6L4 18z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M12.5 6l7.2 6-7.2 6z\" fill=\"currentColor\" stroke=\"none\"/>"
         }

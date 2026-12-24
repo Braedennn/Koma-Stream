@@ -19,6 +19,8 @@ import { cacheGet, cacheSet } from '../utils/cache';
 const BASE = 'https://anikoto.net';
 const http = limited(makeClient(BASE, BASE + '/'), true);
 const ajax = limited(makeAjaxClient(BASE, BASE + '/'), true);
+// The other source is waiting for its turn while this one hangs.
+http.defaults.timeout = ajax.defaults.timeout = 8000;
 const axios = limited(baseAxios.create()); // the video hosts
 
 const UA =
@@ -230,6 +232,7 @@ export async function findAnikotoSlug(title: string, malId?: number | null): Pro
   );
 
   const allResults: AnikotoSearchResult[] = [];
+  let refused: unknown = null;
   for (const variant of variants) {
     let results: AnikotoSearchResult[] = [];
     try {
@@ -242,16 +245,20 @@ export async function findAnikotoSlug(title: string, malId?: number | null): Pro
       // variant may still work.
       if (!err?.response) {
         log('findAnikotoSlug: the site could not be reached', { variant, error: errInfo(err) });
-        return null;
+        throw err; // not the same as "it is not there"
       }
       log('findAnikotoSlug: the site refused the search', { variant, status: err?.response?.status });
+      refused = err;
     }
     allResults.push(...results);
     if (results.some((result) => scoreTitle(title, result.title) >= 80)) break;
   }
 
   const unique = Array.from(new Map(allResults.map((result) => [result.slug, result])).values());
-  if (!unique.length) return null;
+  if (!unique.length) {
+    if (refused) throw refused;
+    return null;
+  }
   const ranked = unique
     .map((result) => ({ result, score: scoreTitle(title, result.title) }))
     .sort((a, b) => b.score - a.score);
@@ -860,9 +867,10 @@ function signMegaPlayUrl(value: string | null, signingKey: string | null): strin
 // and the caller falls back to whatever plaintext field is already present.
 // The megaplay player page's scripts, kept per host for a few minutes: they
 // carry the decryption key and the signing key, and they do not change while
-// a show is being watched.
-const scriptCache = new Map<string, { at: number; script: string | null; signingKey: string | null }>();
-const SCRIPT_TTL = 5 * 60e3;
+// a show is being watched. Their addresses carry a version, so the same list of
+// addresses means the same scripts.
+const scriptCache = new Map<string, { at: number; urls: string; script: string | null; signingKey: string | null }>();
+const SCRIPT_TTL = 6 * 3600e3;
 
 async function getMegaplayScripts(
   host: string,
@@ -877,12 +885,13 @@ async function getMegaplayScripts(
     // resolution — and the page's scripts do not change while a show is being
     // watched. They are kept for a few minutes; a resolution that is asked
     // for fresh (because a signed link was refused) goes to the page again.
-    if (!fresh) {
-      const hit = scriptCache.get(host);
-      if (hit && Date.now() - hit.at < SCRIPT_TTL) return { script: hit.script, signingKey: hit.signingKey };
-    }
     const origin = `https://${host}/`;
-    const scriptUrls = [...html.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)].map((m) => new URL(m[1], origin).href);
+    // The rest of the page's scripts are adverts, counters and public libraries.
+    const scriptUrls = [...html.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)].map((m) => new URL(m[1], origin))
+      .filter((url) => url.host === host).map((url) => url.href);
+    const urls = scriptUrls.join(' ');
+    const hit = scriptCache.get(host);
+    if (!fresh && hit && hit.urls === urls && Date.now() - hit.at < SCRIPT_TTL) return { script: hit.script, signingKey: hit.signingKey };
     const contents = await Promise.all(
       scriptUrls.map((url) =>
         axios
@@ -894,7 +903,7 @@ async function getMegaplayScripts(
     const script = contents.find((value): value is string => typeof value === 'string' && /getSources/i.test(value) && /AES-CBC/i.test(value)) ?? null;
     const signingScript = contents.find((value): value is string => typeof value === 'string' && value.includes('[a-f0-9]{32}') && value.includes('token=')) ?? null;
     const signingKey = signingScript ? getMegaPlaySigningKey(signingScript) : null;
-    scriptCache.set(host, { at: Date.now(), script, signingKey });
+    if (script) scriptCache.set(host, { at: Date.now(), urls, script, signingKey });
     return { script, signingKey };
   } catch (err) {
     log('megaplay: fetching client scripts for enc-decryption threw', errInfo(err));
@@ -911,10 +920,13 @@ async function doMegaplay(host: string, html: string, referer: string, serverNam
   const id = match[1];
 
   try {
-    const { data } = await axios.get(`https://${host}/stream/getSources?id=${id}`, {
+    const answer = axios.get(`https://${host}/stream/getSources?id=${id}`, {
       headers: { ...DEFAULT_HEADERS, 'X-Requested-With': 'XMLHttpRequest', Referer: referer },
       timeout: 8000,
     });
+    // Nearly always needed. Asked for right behind the source, which would otherwise queue after them.
+    const scripts = getMegaplayScripts(host, html, referer, fresh);
+    const { data } = await answer;
     let m3u8: string | null | undefined = data?.sources?.file;
     const subtitles: AnikotoSubtitle[] = collectSubtitles(data?.tracks || []);
 
@@ -922,7 +934,7 @@ async function doMegaplay(host: string, html: string, referer: string, serverNam
     // instead send an `enc` blob — decrypt it, then HMAC-sign the resulting
     // URL if the site's client script requires a `token=` param.
     if (!m3u8 && data?.enc) {
-      const { script, signingKey } = await getMegaplayScripts(host, html, referer, fresh);
+      const { script, signingKey } = await scripts;
       if (script) {
         const decrypted = decryptMegaPlaySource(data.enc, script);
         if (decrypted) {
@@ -980,6 +992,9 @@ async function doMegaplay(host: string, html: string, referer: string, serverNam
 // ── Generic chain: follow the embed page (and any nested iframe) until it
 //    resolves to a known megacloud/megaplay host, mirroring anikoto's own
 //    extractStreamUrl chain so domain rotations stay handled the same way.
+// These hosts never use the Vidstream page, so looking for it only loads theirs twice.
+const STANDARD_HOST = /(?:megaplay\.buzz|vidwish\.live|vidtube\.site|megacloud\.blog|megacloud\.bloggy\.click)$/;
+
 async function resolveAnikotoEmbed(embedUrl: string, serverName: string, fresh = false): Promise<AnikotoStream | null> {
   try {
     const hostname = new URL(embedUrl).hostname;
@@ -1093,7 +1108,8 @@ export async function getAnikotoEmbedUrl(sourceId: string, fresh = false): Promi
     // path FIRST for any server named like Vidstream/VidPlay/Vid-*, falling
     // back to the standard megacloud/megaplay chain if that doesn't pan out.
     const lower = serverName.toLowerCase();
-    const isVidstreamLike = lower.includes('vidstream') || lower.includes('vidplay') || lower.includes('vid-');
+    const isVidstreamLike = (lower.includes('vidstream') || lower.includes('vidplay') || lower.includes('vid-'))
+      && !STANDARD_HOST.test(new URL(embedUrl).hostname);
 
     let result: AnikotoStream | null = null;
     if (isVidstreamLike) {

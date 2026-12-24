@@ -434,6 +434,7 @@ fn Shell() -> Element {
             if context.state.read().menu_open { MenuDialog {} }
             if context.state.read().account_open { crate::account::AccountDialog {} }
             if context.state.read().settings_open { views::SettingsDialog {} }
+            crate::download::DownloadDialog {}
         }
     }
 }
