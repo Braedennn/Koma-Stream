@@ -27,14 +27,16 @@ function languageCode(value) {
   return /^[a-z]{2}$/.test(code) ? code : '';
 }
 
-/** Automatic and invalid/missing preferences retain the historic English default. */
-export const normalizeDubLang = value => !String(value || '').trim() || String(value).trim().toLowerCase() === 'auto'
-  ? 'en' : languageCode(value) || 'en';
+/** Anything that names no dub language means English; Japanese is the original, not a dub. */
+export const normalizeDubLang = value => languageCode(value).replace('ja', '') || 'en';
 
 export function audioLanguageName(value) {
   const code = normalizeDubLang(value);
   try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) || code; }
-  catch { return code; }
+  catch { // Android's embedded Node has no Intl
+    const name = NAMES.find(row => row.lang === code)?.words[0] || code;
+    return name[0].toUpperCase() + name.slice(1);
+  }
 }
 
 /** The names the sites give the tracks when they do not say the language. */
@@ -99,6 +101,9 @@ export function trackLang(track) {
   const row = NAMES.find(r => r.words.some(w => name.includes(w)));
   return row?.lang || '';
 }
+
+/** The dub languages a playlist offers. */
+export const dubLangs = master => [...new Set(audioTracks(master).map(trackLang))].filter(lang => lang && lang !== 'ja');
 
 /** Is this track the language that was asked for? */
 export function isLang(track, lang) {

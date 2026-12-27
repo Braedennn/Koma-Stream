@@ -73,9 +73,9 @@ pub fn AnimeDetails(id: i64, #[props(default)] initial_tab: Option<String>) -> E
                 let watched = saved.watched_episodes(id);
                 let episode = resume_slot(&saved, id).map(|slot| slot.ep)
                     .unwrap_or_else(|| (1..).find(|n| !watched.contains(n)).unwrap_or(1));
-                (episode, if context.state.peek().saved.settings.preferred_audio == "dub" { "dub" } else { "sub" })
+                (episode, context.state.peek().saved.settings.audio())
             };
-            super::watch::warm_stream(context.api, id, episode, kind).await;
+            super::watch::warm_stream(context.api, id, episode, &kind).await;
         }
     });
     let order_request = use_resource(move || {

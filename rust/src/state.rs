@@ -159,6 +159,9 @@ impl Default for LibraryEntry {
 pub struct ReadingProgress {
     pub manga_id: String,
     pub title: String,
+    /// Empty in progress saved by 1.13.1 and older.
+    #[serde(default)]
+    pub cover: String,
     pub chapter_id: String,
     pub chapter: String,
     pub page: u32,
@@ -177,11 +180,14 @@ pub struct Settings {
     pub reduce_motion: bool,
     pub theme: String,
     pub preferred_audio: String,
+    pub dub_language: String,
     pub picture: String,
     pub subtitle_language: String,
     pub caption_style: BTreeMap<String, String>,
     pub auto_next: bool,
     pub auto_season: bool,
+    /// Seconds one press of an arrow key moves.
+    pub skip_seconds: u32,
     pub skip_intro: bool,
     pub skip_outro: bool,
     pub skip_filler: bool,
@@ -200,6 +206,23 @@ pub struct Settings {
     pub captions: bool,
 }
 
+/// The dub languages the settings offer. The player's menu lists what an episode really has.
+pub const DUB_LANGUAGES: [(&str, &str); 7] = [
+    ("en", "English"), ("es", "Spanish"), ("pt", "Portuguese"), ("fr", "French"),
+    ("de", "German"), ("it", "Italian"), ("ru", "Russian"),
+];
+
+pub fn dub_language_name(code: &str) -> &str {
+    DUB_LANGUAGES.iter().find(|(known, _)| *known == code).map_or(code, |(_, name)| name)
+}
+
+impl Settings {
+    /// The audio to ask for: "sub", or "dub-" and the language.
+    pub fn audio(&self) -> String {
+        if self.preferred_audio == "dub" { format!("dub-{}", self.dub_language) } else { "sub".into() }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -210,11 +233,13 @@ impl Default for Settings {
             reduce_motion: false,
             theme: "dark".into(),
             preferred_audio: "sub".into(),
+            dub_language: "en".into(),
             picture: "fill".into(),
             subtitle_language: String::new(),
             caption_style: BTreeMap::new(),
             auto_next: true,
             auto_season: false,
+            skip_seconds: 5,
             skip_intro: false,
             skip_outro: false,
             skip_filler: false,
@@ -406,6 +431,7 @@ mod tests {
             ReadingProgress {
                 manga_id: "manga".into(),
                 title: "Title".into(),
+                cover: String::new(),
                 chapter_id: "chapter".into(),
                 chapter: "1".into(),
                 page: 3,

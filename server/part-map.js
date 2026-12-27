@@ -32,11 +32,13 @@ async function get(url, { headers = {}, ttl = TTL } = {}) {
 
 function read(url, headers) {
   const host = new URL(url).hostname;
+  const ask = ms => fetch(url, {
+    headers: { 'User-Agent': UA, Accept: '*/*', ...headers },
+    signal: AbortSignal.timeout(ms),
+  });
   return takeTurn(host, async () => {
-    const res = await fetch(url, {
-      headers: { 'User-Agent': UA, Accept: '*/*', ...headers },
-      signal: AbortSignal.timeout(8000),
-    });
+    // One stalled request must not cost the viewer the episode.
+    const res = await ask(5000).catch(() => ask(8000));
     if (res.status === 429 || res.status === 403) rest(host, res.headers.get('retry-after'));
     if (!res.ok) throw new Error(`${url} answered ${res.status}`);
     const text = await res.text();

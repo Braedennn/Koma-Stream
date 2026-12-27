@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { bestVariant, download, fileName, pieces, toSrt } from './download.js';
+import { bestVariant, download, fileName, pieces, together, toSrt } from './download.js';
 
 test('pieces keep their order, and streams that would make a broken file are refused', () => {
   const base = 'http://k/api/proxy/hls?url=x';
@@ -11,13 +11,16 @@ test('pieces keep their order, and streams that would make a broken file are ref
   assert.throws(() => pieces(list.replace('#EXTINF', '#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF'), base));
   assert.throws(() => pieces(list.replace('#EXT-X-ENDLIST', ''), base));
   assert.equal(bestVariant('#EXTM3U\n#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=9,BANDWIDTH=1\n/low\n#EXT-X-STREAM-INF:BANDWIDTH=5\n/high', base), 'http://k/high');
-  assert.throws(() => bestVariant('#EXT-X-MEDIA:TYPE=AUDIO,URI="/a"\n#EXT-X-STREAM-INF:BANDWIDTH=5\n/v', base));
+  const part = (ext, ...list) => ({ ext, list });
+  assert.deepEqual(together(part('ts', 'v1', 'v2'), part('ts', 'a1', 'a2')), ['a1', 'v1', 'a2', 'v2']);
+  assert.throws(() => together(part('ts', 'v1', 'v2', 'v3'), part('ts', 'a1')));
 });
 
 test('subtitles become SubRip and names are safe on every system', () => {
   assert.equal(toSrt('WEBVTT\n\nSTYLE\n::cue{}\n\n1\n00:01.500 --> 00:02.000 line:90%\nHi\nyou\n\n01:00:03.000 --> 01:00:04.000\nBye'),
     '1\n00:00:01,500 --> 00:00:02,000\nHi\nyou\n\n2\n01:00:03,000 --> 01:00:04,000\nBye\n');
   assert.equal(fileName('Re:Zero / "A"?', 3, 'dub'), 'Re Zero A - Episode 3 (Dub)');
+  assert.equal(fileName('A', 3, 'dub', 'es'), 'A - Episode 3 (Spanish Dub)');
 });
 
 test('an episode arrives as one file, and a broken one never looks finished', async t => {

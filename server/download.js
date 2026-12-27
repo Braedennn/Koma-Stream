@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
 import { showData } from './show-data.js';
 import { canRepack, Mp4 } from './mp4.js';
+import { audioLanguageName, audioTracks, normalizeDubLang } from './audio-lang.js';
 
 const AHEAD = 3;     // pieces fetched at the same time
 const AT_ONCE = 2;   // downloads at the same time
@@ -33,9 +34,8 @@ export function pieces(playlist, base) {
   return { list, ext: /^#EXT-X-MAP:/m.test(playlist) ? 'mp4' : 'ts' };
 }
 
-/** The best picture a master playlist offers. Sound on its own track would be lost, so that is refused. */
+/** The best picture a master playlist offers. */
 export function bestVariant(master, base) {
-  if (/^#EXT-X-MEDIA:(?=.*TYPE=AUDIO)(?=.*URI=)/m.test(master)) throw failed('This stream can’t be saved as a file.');
   const lines = master.split(/\r?\n/).map(line => line.trim());
   let best = null;
   lines.forEach((line, i) => {
@@ -45,6 +45,12 @@ export function bestVariant(master, base) {
     if (uri && (!best || rate > best.rate)) best = { rate, url: new URL(uri, base).href };
   });
   return best?.url || null;
+}
+
+/** Pictures and sound that come apart, piece by piece. The sound goes first: Mp4 follows the picture's clock. */
+export function together(video, audio) {
+  if (audio.ext !== 'ts' || video.ext !== 'ts' || Math.abs(audio.list.length - video.list.length) > 1) throw failed('This stream can’t be saved as a file.');
+  return Array.from({ length: Math.max(audio.list.length, video.list.length) }, (_, i) => [audio.list[i], video.list[i]]).flat().filter(Boolean);
 }
 
 /** WebVTT as SubRip, which video players load by themselves when it has the video's name. */
@@ -61,9 +67,9 @@ export function toSrt(vtt) {
 }
 
 /** A name every system accepts. */
-export function fileName(title, ep, type) {
+export function fileName(title, ep, type, lang = 'en') {
   const clean = String(title).replace(/[<>:"/\\|?*\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120).trim();
-  return `${clean || 'Anime'} - Episode ${ep} (${type === 'dub' ? 'Dub' : 'Sub'})`;
+  return `${clean || 'Anime'} - Episode ${ep} (${type === 'dub' ? `${lang === 'en' ? '' : `${audioLanguageName(lang)} `}Dub` : 'Sub'})`;
 }
 
 async function get(url, options = {}, tries = 4) {
@@ -90,19 +96,20 @@ export async function download(req, res, part, query) {
   const [id, ep] = [query.get('anilistId'), query.get('ep')];
   const type = query.get('type') === 'dub' ? 'dub' : 'sub';
   if (!/^\d{1,8}$/.test(id || '') || !/^\d{1,5}$/.test(ep || '')) return json(400, { error: 'That episode link is not valid.' });
-  const key = `${id}:${ep}:${type}`;
+  const dubLang = normalizeDubLang(query.get('dubLang'));
+  const key = `${id}:${ep}:${type}:${dubLang}`;
   if (part === 'progress') return json(200, { total: totals.get(key) || null });
   const own = `http://127.0.0.1:${req.socket.localPort}`;
   let counted = false;
   try {
     // Exactly the player's request, so an episode that is playing is answered at once.
-    const ask = new URLSearchParams({ source: 'anikoto', anilistId: id, ep, type, fallback: 'animeheaven', ...(type === 'dub' ? { dubLang: 'en' } : {}) });
+    const ask = new URLSearchParams({ source: 'anikoto', anilistId: id, ep, type, fallback: 'animeheaven', ...(type === 'dub' ? { dubLang } : {}) });
     const answer = await fetch(`${own}/api/stream/watch?${ask}`, { signal: stop.signal, headers: { 'x-koma-deadline': '60000' } });
     const stream = await answer.json().catch(() => ({}));
     if (!answer.ok) return json(answer.status, { error: stream.error || 'No stream was found for this episode.' });
 
     const media = (await showData(Number(id)).catch(() => null))?.Media;
-    const name = fileName(media?.title?.english || media?.title?.romaji || `Anime ${id}`, ep, type);
+    const name = fileName(media?.title?.english || media?.title?.romaji || `Anime ${id}`, ep, type, stream.dubLang);
     const english = (stream.subtitles || []).filter(track => /^en/i.test(track.lang || track.label || ''));
     const subtitle = type === 'sub' && (english.find(track => !/sign|song/i.test(track.label || '')) || english[0]);
     if (part === 'subtitles') {
@@ -116,12 +123,19 @@ export async function download(req, res, part, query) {
     const file = stream.mp4ProxyUrl;
     if (!file) {
       if (!stream.hlsProxyUrl) throw failed('This stream can’t be saved as a file.');
-      let url = new URL(stream.hlsProxyUrl, own).href;
-      let text = (await get(url, { signal: stop.signal })).toString();
+      const url = new URL(stream.hlsProxyUrl, own).href;
+      const text = (await get(url, { signal: stop.signal })).toString();
+      const read = async at => pieces((await get(at, { signal: stop.signal })).toString(), at);
       const variant = bestVariant(text, url);
-      if (variant) { url = variant; text = (await get(url, { signal: stop.signal })).toString(); }
-      ({ list, ext } = pieces(text, url));
+      // The player's link leaves one language in the playlist.
+      const sound = audioTracks(text).find(track => track.uri);
+      const video = variant ? await read(variant) : pieces(text, url);
+      ({ list, ext } = video);
       if (ext === 'ts' && canRepack(await get(list[0], { signal: stop.signal }))) { ext = 'mp4'; mp4 = new Mp4(); }
+      if (sound) {
+        if (!mp4) throw failed('This stream can’t be saved as a file.');
+        list = together(video, await read(new URL(sound.uri, url).href));
+      }
     }
     if (part === 'info') return json(200, { name: `${name}.${ext}`, subtitles: subtitle?.url ? `${name}.srt` : null });
 

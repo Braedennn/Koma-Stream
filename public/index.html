@@ -234,7 +234,7 @@
     <div class="settings-pane" id="settings-pane-playback" role="tabpanel" aria-labelledby="settings-tab-playback" data-settings-pane="playback">
     <section class="settings-group">
       <h3>Preferred audio</h3>
-      <p class="settings-note">Choose Japanese audio with subtitles or English dubbed audio. If the English dub is unavailable for an episode, Koma falls back to subtitles for that episode.</p>
+      <p class="settings-note">Choose Japanese audio with subtitles or dubbed audio. If an episode has no dub, Koma falls back to subtitles for that episode.</p>
       <div class="seg-ctl" role="radiogroup" aria-label="Preferred audio">
         <button type="button" role="radio" data-set-audio="sub" aria-checked="true">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11v5a3 3 0 0 0 5.2 2l3.8-3.8a3 3 0 0 0-4.2-4.2L10.5 11.3"/><path d="M17 13v-5a3 3 0 0 0-5.2-2L8 9.8"/></svg>
@@ -242,8 +242,22 @@
         </button>
         <button type="button" role="radio" data-set-audio="dub" aria-checked="false">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg>
-          English dub
+          Dub
         </button>
+      </div>
+    </section>
+
+    <section class="settings-group">
+      <h3>Dub language</h3>
+      <p class="settings-note">When you pick Dub, Koma plays this language if the episode has it and English if not. Most shows only have an English dub.</p>
+      <div class="lang-list" role="radiogroup" aria-label="Dub language">
+        <button type="button" role="radio" data-set-dub="en" aria-checked="true">English</button>
+        <button type="button" role="radio" data-set-dub="es" aria-checked="false">Spanish</button>
+        <button type="button" role="radio" data-set-dub="pt" aria-checked="false">Portuguese</button>
+        <button type="button" role="radio" data-set-dub="fr" aria-checked="false">French</button>
+        <button type="button" role="radio" data-set-dub="de" aria-checked="false">German</button>
+        <button type="button" role="radio" data-set-dub="it" aria-checked="false">Italian</button>
+        <button type="button" role="radio" data-set-dub="ru" aria-checked="false">Russian</button>
       </div>
     </section>
 
@@ -253,6 +267,25 @@
       <div class="seg-ctl" role="radiogroup" aria-label="Picture in full screen">
         <button type="button" role="radio" data-set-picture="fill" aria-checked="true">Fit to the screen</button>
         <button type="button" role="radio" data-set-picture="whole" aria-checked="false">The whole frame</button>
+      </div>
+    </section>
+
+    <section class="settings-group">
+      <h3>Skip forward and back</h3>
+      <p class="settings-note" data-skip-note></p>
+      <div class="lang-list" role="radiogroup" aria-label="Skip forward and back">
+        <button type="button" role="radio" data-set-skip="5" aria-checked="false">5 s</button>
+        <button type="button" role="radio" data-set-skip="10" aria-checked="false">10 s</button>
+        <button type="button" role="radio" data-set-skip="15" aria-checked="false">15 s</button>
+        <button type="button" role="radio" data-set-skip="30" aria-checked="false">30 s</button>
+        <button type="button" role="radio" data-set-skip="60" aria-checked="false">60 s</button>
+        <button type="button" role="radio" data-set-skip="custom" aria-checked="false">Custom</button>
+      </div>
+      <div class="skip-custom" data-skip-custom hidden>
+        <button class="btn btn-ghost btn-sm" type="button" data-skip-step="-1" aria-label="One second less">−</button>
+        <input type="number" data-skip-seconds min="1" max="600" inputmode="numeric" aria-label="Seconds to skip">
+        <button class="btn btn-ghost btn-sm" type="button" data-skip-step="1" aria-label="One second more">+</button>
+        <span>seconds</span>
       </div>
     </section>
 

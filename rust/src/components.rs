@@ -2,6 +2,7 @@ use crate::{
     app::{AppContext, BrowseOptions, Route},
     icons::Icon,
     model::{MangaCard, Media, pretty},
+    state::ReadingProgress,
 };
 use dioxus::prelude::*;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -632,21 +633,37 @@ pub fn MediaCard(
 }
 
 #[component]
-pub fn MangaCardView(manga: MangaCard) -> Element {
+pub fn MangaCardView(manga: MangaCard, #[props(default)] resume: Option<ReadingProgress>) -> Element {
     let context = use_context::<AppContext>();
-    let id = manga.id.clone();
-    let destination = Route::MangaDetail(id.clone());
+    let destination = match &resume {
+        Some(entry) => Route::Reader(entry.chapter_id.clone()),
+        None => Route::MangaDetail(manga.id.clone()),
+    };
+    let title_destination = destination.clone();
     let href = destination.href();
+    // Progress saved by older versions has no cover yet.
+    let (id, missing) = (manga.id.clone(), resume.is_some() && manga.cover.is_none());
+    let found = use_resource(move || {
+        let id = id.clone();
+        async move {
+            if !missing { return None; }
+            let details = context.api.get(&format!("/api/manga/{id}")).await.ok()?;
+            crate::model::string_at(&details, &["cover"])
+        }
+    });
     let image = manga
         .cover
         .clone()
+        .or_else(|| found.read().clone().flatten())
         .map(|url| context.api.absolute(&url))
         .unwrap_or_default();
     let mut loaded = use_signal(|| false);
-    let subtitle = manga
-        .latest_chapter
-        .as_ref()
-        .map(|chapter| format!("Chapter {chapter}"))
+    let subtitle = resume
+        .map(|entry| match entry.chapter.as_str() {
+            "" | "?" => format!("Oneshot · Page {}", entry.page),
+            chapter => format!("Chapter {chapter} · Page {}", entry.page),
+        })
+        .or_else(|| manga.latest_chapter.as_ref().map(|chapter| format!("Chapter {chapter}")))
         .or(manga.year.map(|year| year.to_string()))
         .unwrap_or_default();
     rsx! {
@@ -658,7 +675,7 @@ pub fn MangaCardView(manga: MangaCard) -> Element {
                 }
                 div { class: "aud-row", aria_hidden: "true" }
             }
-            a { class: "card-title", href, onclick: move |event| { event.prevent_default(); context.navigate(Route::MangaDetail(id.clone())); }, {manga.title.clone()} }
+            a { class: "card-title", href, onclick: move |event| { event.prevent_default(); context.navigate(title_destination.clone()); }, {manga.title.clone()} }
             p { class: "card-meta", {subtitle} }
         }
     }
@@ -688,36 +705,43 @@ pub fn MediaRow(
             })
             .collect::<String>()
     );
-    let track_id = format!("{rail_id}-track");
-    let mounted_id = rail_id.clone();
-    let previous_id = track_id.clone();
-    let next_id = track_id.clone();
     rsx! {
-        section { class: "row", id: rail_id,
+        section { class: "row", id: rail_id.clone(),
             div { class: "row-head",
                 h2 { class: "section-title", "{title}" if !subtitle.is_empty() { span { {subtitle} } } }
                 if let Some(link) = link {
                     a { class: "link-btn", href: link.href(), onclick: move |event| { event.prevent_default(); context.navigate(link.clone()); }, {link_label.unwrap_or_else(|| "View all".into())}, Icon { name: "right" } }
                 }
             }
-            div { class: if wide { "rail wide" } else { "rail" },
-                onmounted: move |_| { init_rail(&mounted_id); },
-                button { class: "rail-btn prev", r#type: "button", aria_label: "Scroll left", disabled: true, onclick: move |_| { scroll_rail(&previous_id, -1); }, span { Icon { name: "left" } } }
-                div { class: "track", id: track_id,
-                    for (index, media) in items.into_iter().enumerate() {
-                        if continuing {
-                            crate::views::ContinueCard { key: "{media.id}", media }
-                        } else if media.latest.is_some() {
-                            crate::views::LatestCard { key: "{media.id}", media }
-                        } else if ranked {
-                            div { class: "rank-card", key: "{media.id}", span { class: "rank-num", aria_hidden: "true", "{index + 1}" }, MediaCard { media } }
-                        } else {
-                            MediaCard { key: "{media.id}", media }
-                        }
+            Rail { id: rail_id.clone(), wide,
+                for (index, media) in items.into_iter().enumerate() {
+                    if continuing {
+                        crate::views::ContinueCard { key: "{media.id}", media }
+                    } else if media.latest.is_some() {
+                        crate::views::LatestCard { key: "{media.id}", media }
+                    } else if ranked {
+                        div { class: "rank-card", key: "{media.id}", span { class: "rank-num", aria_hidden: "true", "{index + 1}" }, MediaCard { media } }
+                    } else {
+                        MediaCard { key: "{media.id}", media }
                     }
                 }
-                button { class: "rail-btn next", r#type: "button", aria_label: "Scroll right", onclick: move |_| { scroll_rail(&next_id, 1); }, span { Icon { name: "right" } } }
             }
+        }
+    }
+}
+
+/// Cards side by side with scroll buttons. `id` is the section around it.
+#[component]
+pub fn Rail(id: String, #[props(default)] wide: bool, children: Element) -> Element {
+    let track_id = format!("{id}-track");
+    let previous_id = track_id.clone();
+    let next_id = track_id.clone();
+    rsx! {
+        div { class: if wide { "rail wide" } else { "rail" },
+            onmounted: move |_| { init_rail(&id); },
+            button { class: "rail-btn prev", r#type: "button", aria_label: "Scroll left", disabled: true, onclick: move |_| { scroll_rail(&previous_id, -1); }, span { Icon { name: "left" } } }
+            div { class: "track", id: track_id, {children} }
+            button { class: "rail-btn next", r#type: "button", aria_label: "Scroll right", onclick: move |_| { scroll_rail(&next_id, 1); }, span { Icon { name: "right" } } }
         }
     }
 }

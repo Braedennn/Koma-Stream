@@ -3,13 +3,14 @@
 // fullscreen and playback carry straight into the next episode.
 import { $, $$, esc, icon } from './ui.js';
 import { profileKey } from './profiles.js';
+import { dubLanguageName } from './streaming.js';
 import './upscaler.js';
 import './night-audio.js';
 
 const PREFS_KEY = profileKey('koma.player');
 const DEFAULT_PREFS = {
   autoNext: true, autoSeason: false, skipIntro: false, skipOutro: false, skipFiller: false, nightMode: false, autoplay: true, speed: 1, volume: 1, muted: false,
-  cc: null, quality: null, ccLang: null, picture: null, upscale: 'off',
+  skipSeconds: 0, cc: null, quality: null, ccLang: null, picture: null, upscale: 'off',
   ccSize: 'medium', ccFont: 'sans', ccCustomFont: '', ccColor: 'white', ccBackground: 'dim', ccEdge: 'shadow', ccWeight: '500', ccPosition: 'bottom',
 };
 const prefs = (() => {
@@ -79,6 +80,10 @@ export const pictureMode = () => {
   if (v === 'fill' || v === 'whole') return v;
   return document.documentElement.classList.contains('tv') ? 'fill' : 'whole';
 };
+
+/** Seconds one skip moves. Until a time is picked, a television moves 10 and everything else 5. */
+export const skipSeconds = () => Math.min(600, Math.max(0, Math.round(Number(prefs.skipSeconds) || 0)))
+  || (document.documentElement.classList.contains('tv') ? 10 : 5);
 
 /** Playback toggles live under the player (watch page) and in its settings menu; both go through here. */
 export const getPref = key => prefs[key];
@@ -168,7 +173,7 @@ const trackLang = t => ccCodeOf(t?.lang) || ccCodeOf(t?.name);
 export class Player {
   /**
    * @param container element that gets .kplayer
-   * @param {object} hooks - onPrev, onNext, onEnded(ep), onAudio(type), onProgress(t, dur), onSeek(t, dur), drawerHTML()
+   * @param {object} hooks - onPrev, onNext, onEnded(ep), onAudio(type), onDubLang(code), onProgress(t, dur), onSeek(t, dur), drawerHTML()
    */
   constructor(container, hooks) {
     this.hooks = hooks || {};
@@ -531,7 +536,7 @@ export class Player {
   }
 
   /** Load an episode into the player without touching the container. */
-  load({ src, mode = 'hls', title, ep, epTitle = '', type, dubLang = 'en', intro, outro, subtitles = [], poster, resumeAt = 0, resumeAsk = true, hasNext, hasPrev, nextLabel = 'Next episode' }) {
+  load({ src, mode = 'hls', title, ep, epTitle = '', type, dubLang = 'en', dubLangs = [], intro, outro, subtitles = [], poster, resumeAt = 0, resumeAsk = true, hasNext, hasPrev, nextLabel = 'Next episode' }) {
     this.teardownHls();
     // Until a frame arrives, Android's empty-video placeholder is hidden on TV.
     this.container.classList.remove('kp-has-video');
@@ -539,7 +544,7 @@ export class Player {
     this.frame = null; this._frameTry = null; this._frameBars = false; this._frameTries = 0;
     clearTimeout(this.state.nextTimer); clearInterval(this.state.nextCountdown);
     Object.assign(this.state, {
-      ep, type, dubLang, intro: intro || null, outro: outro || null, hasNext, hasPrev,
+      ep, type, dubLang, dubLangs, intro: intro || null, outro: outro || null, hasNext, hasPrev,
       started: false, introJumped: false, outroJumped: false, heuristicOffered: false, nextShown: false, nextCancelled: false, retryCount: 0,
       fatal: 0, refreshed: false, advancing: false,
     });
@@ -595,7 +600,7 @@ export class Player {
     // wiped — and the caption that should have been showing never is.
     this.setCC(subtitles, type);
     this.upscaler.setMode(prefs.upscale);
-    const pending = this._pending = { src, mode, subtitles, resumeAt, type, dubLang, resumeAsk, epTitle, poster, intro, outro, nextLabel };
+    const pending = this._pending = { src, mode, subtitles, resumeAt, type, dubLang, dubLangs, resumeAsk, epTitle, poster, intro, outro, nextLabel };
 
     const resumeNow = !ask && resumeAt > 20;
     if (mode === 'hls' && window.Hls && Hls.isSupported()) {
@@ -666,7 +671,7 @@ export class Player {
       b.innerHTML = `${b.dataset.audio.toUpperCase()}${n ? `<small>${n}</small>` : ''}`;
       if (b.dataset.audio === 'dub') {
         b.disabled = !this.state.canDub;
-        b.title = this.state.canDub ? (n ? `${n} English dubbed episodes` : 'English dub') : 'No English dub available';
+        b.title = this.state.canDub ? (n ? `${n} dubbed episodes` : 'Dub') : 'No dub available';
       } else {
         b.title = n ? `${n} subbed episodes` : 'Japanese audio, subtitles';
       }
@@ -1050,6 +1055,8 @@ export class Player {
     this.video.paused ? this.play() : this.video.pause();
   }
 
+  /** One skip: -1 goes back, 1 goes forward. */
+  skip(dir) { this.seekTo(this.video.currentTime + dir * skipSeconds()); }
   seekTo(t) { try { this.video.currentTime = Math.max(0, Math.min((this.video.duration || 1e9) - 0.5, t)); } catch { /* not ready */ } }
 
   /** The watch view distinguishes an ordinary episode from a franchise handoff. */
@@ -1106,8 +1113,8 @@ export class Player {
       ms.setActionHandler('pause', () => this.video.pause());
       ms.setActionHandler('previoustrack', () => { if (this.state.hasPrev) this.hooks.onPrev?.(); });
       ms.setActionHandler('nexttrack', () => { if (this.state.hasNext) this.nextEpisode(); });
-      ms.setActionHandler('seekbackward', d => { v.currentTime = Math.max(0, v.currentTime - (d?.seekOffset || 10)); });
-      ms.setActionHandler('seekforward', d => { if (Number.isFinite(v.duration)) v.currentTime = Math.min(v.duration - .5, v.currentTime + (d?.seekOffset || 10)); });
+      ms.setActionHandler('seekbackward', d => { v.currentTime = Math.max(0, v.currentTime - (d?.seekOffset || skipSeconds())); });
+      ms.setActionHandler('seekforward', d => { if (Number.isFinite(v.duration)) v.currentTime = Math.min(v.duration - .5, v.currentTime + (d?.seekOffset || skipSeconds())); });
       ms.setActionHandler('seekto', d => { if (Number.isFinite(d.seekTime) && d.seekTime <= v.duration) v.currentTime = d.seekTime; });
       ms.setActionHandler('stop', () => this.video.pause());
       ms.setActionHandler('enterpictureinpicture', () => v.requestPictureInPicture?.().catch(() => {}));
@@ -1151,12 +1158,23 @@ export class Player {
     on(v, 'volumechange', () => { prefs.volume = v.volume; prefs.muted = v.muted; savePrefs(); this.updateVolumeUI(); });
     on(v, 'ratechange', () => { prefs.speed = v.playbackRate; savePrefs(); this.syncMedia(); });
 
-    // single click = play/pause (slightly delayed), double click = fullscreen
-    let clickTimer;
+    // single click = play/pause (slightly delayed), double click = fullscreen.
+    // On a touch screen a double tap near the left or right edge skips instead,
+    // and every further tap there skips again.
+    let clickTimer = 0, skippedAt = 0;
     on(v, 'click', e => {
       if (!this.state.started || Date.now() - (this._closedAt || 0) < 400) return;
-      if (e.detail === 2) { clearTimeout(clickTimer); this.toggleFullscreen(); }
-      else clickTimer = setTimeout(() => this.togglePlay(), 220);
+      const touch = e.pointerType === 'touch';
+      const box = v.getBoundingClientRect(), at = (e.clientX - box.left) / box.width;
+      const dir = !touch ? 0 : at < 1 / 3 ? -1 : at > 2 / 3 ? 1 : 0;
+      const again = dir && Date.now() - skippedAt < 600;
+      if (again || e.detail === 2 || (touch && clickTimer)) {
+        clearTimeout(clickTimer); clickTimer = 0;
+        if (!dir) return this.toggleFullscreen();
+        skippedAt = Date.now();
+        this.skip(dir);
+        this.toastState(`${dir < 0 ? 'Back' : 'Forward'} ${skipSeconds()} s`);
+      } else clickTimer = setTimeout(() => { clickTimer = 0; this.togglePlay(); }, touch ? 300 : 220);
     });
 
     on(this.el.bigPlay, 'click', () => this.play());
@@ -1273,8 +1291,8 @@ export class Player {
       if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !inPlayer && !root.matches(':hover')) return;
       const k = e.key.toLowerCase();
       if (e.key === ' ' || k === 'k') { e.preventDefault(); this.togglePlay(); }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); this.seekTo(v.currentTime + 5); }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); this.seekTo(v.currentTime - 5); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); this.skip(1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); this.skip(-1); }
       else if (k === 'l') { e.preventDefault(); this.seekTo(v.currentTime + 10); }
       else if (k === 'j') { e.preventDefault(); this.seekTo(v.currentTime - 10); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); v.volume = Math.min(1, v.volume + 0.1); v.muted = false; }
@@ -1641,6 +1659,9 @@ export class Player {
       : '';
     const subs = sec('Subtitles', choices
       + '<button class="kp-menu-action" type="button" role="menuitem" data-subtitle-find>Find subtitles with OpenSubtitles…</button>');
+    const { type, dubLang, dubLangs = [] } = this.state;
+    const dubs = type === 'dub' && dubLangs.length > 1
+      ? sec('Dub language', dubLangs.map(code => opt('dubLang', code, dubLang, dubLanguageName(code))).join('')) : '';
     const speeds = `<div class="kp-speeds" role="group" aria-label="Speed">${rates.map(r =>
       `<button type="button" role="menuitemradio" data-set="speed" data-val="${r}" aria-checked="${r === prefs.speed}">${r === 1 ? 'Normal' : `${r}×`}</button>`).join('')}</div>`;
     // The picture: the screen filled, or the whole frame with the artwork
@@ -1657,6 +1678,7 @@ export class Player {
         ['off', 'Off'], ['auto', 'Auto · Optimize for device'], ['light', 'Light · 2×'],
         ['balanced', 'Balanced · 2× denoise'], ['high', 'High · 2× restore'],
       ].map(([value, label]) => opt('upscale', value, prefs.upscale, label)).join(''))
+      + dubs
       + subs
       + picture
       + sec('Speed', speeds)
@@ -1685,6 +1707,11 @@ export class Player {
       this.toggleMenu(false);
       this.upscaler.setMode(prefs.upscale, true);
       if (prefs.upscale === 'off') this.toastState('Upscaler · Off');
+      return;
+    }
+    if (set === 'dubLang') {
+      this.toggleMenu(false);
+      this.hooks.onDubLang?.(t.dataset.val);
       return;
     }
     if (set === 'quality') {

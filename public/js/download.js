@@ -4,7 +4,7 @@ import { $, $$, esc, icon, toast } from './ui.js';
 
 const phone = () => (window.KomaAndroid?.download ? window.KomaAndroid : null);
 const wait = ms => new Promise(done => setTimeout(done, ms));
-let show = null;    // what the popup offers: { anilistId, type, episodes, ep }
+let show = null;    // what the popup offers: { anilistId, type, dubLang, episodes, ep }
 let picked = new Set();
 let job = null;     // what is being saved: { list, at, note, stop }
 let outcome = '';   // how the last one ended, until the popup is opened anew
@@ -26,9 +26,9 @@ const progress = async q => (await fetch(`/api/download/progress?${q}`).then(r =
 const fatal = message => Object.assign(new Error(message), { fatal: true });
 
 /** Saves one episode and says where; throws when it can't. */
-async function save(ep, { anilistId, type }, mine) {
+async function save(ep, { anilistId, type, dubLang }, mine) {
   note('Finding the video…');
-  const q = new URLSearchParams({ anilistId, ep, type });
+  const q = new URLSearchParams({ anilistId, ep, type, ...(type === 'dub' ? { dubLang } : {}) });
   const r = await fetch(`/api/download/info?${q}`, { signal: AbortSignal.timeout(75000) });
   const info = await r.json();
   if (!r.ok) throw new Error(info.error);

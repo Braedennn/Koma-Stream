@@ -1,7 +1,7 @@
 use super::browse::{BrowseSelect, SelectOption, init_outside_close};
 use crate::{
-    app::{AppContext, Route},
-    components::{ErrorMessage, Loading, MangaCardView, PageHead},
+    app::AppContext,
+    components::{ErrorMessage, Loading, MangaCardView, PageHead, Rail},
     icons::Icon,
     model::MangaCard,
 };
@@ -24,7 +24,7 @@ pub fn Manga() -> Element {
         let pages = pages();
         async move { load_pages(&api, &base, &search, &sort, pages).await }
     });
-    let saved = context
+    let mut saved = context
         .state
         .read()
         .saved
@@ -33,6 +33,8 @@ pub fn Manga() -> Element {
         .filter(|entry| !entry.completed)
         .cloned()
         .collect::<Vec<_>>();
+    saved.sort_by_key(|entry| std::cmp::Reverse(entry.updated_at));
+    saved.truncate(12);
     let heading = if search().is_empty() {
         "Manga".to_owned()
     } else {
@@ -42,13 +44,10 @@ pub fn Manga() -> Element {
         div { class: "page manga-catalogue",
             PageHead { title: heading, subtitle: "Browse and read manga, with progress kept on this device." }
             if !saved.is_empty() && search().is_empty() {
-                section { class: "manga-continue",
+                section { class: "manga-continue", id: "manga-continue", aria_label: "Continue reading",
                     div { class: "row-head", h2 { class: "section-title", "Continue reading" span { "Pick up where you stopped." } } }
-                    div { class: "rail", for entry in saved {
-                        article { class: "card", key: "{entry.chapter_id}",
-                            button { class: "btn btn-ghost", onclick: move |_| context.navigate(Route::Reader(entry.chapter_id.clone())),
-                                "{entry.title} · Chapter {entry.chapter} · Page {entry.page}" }
-                        }
+                    Rail { id: "manga-continue", for entry in saved {
+                        MangaCardView { key: "{entry.manga_id}", manga: MangaCard::from_value(&json!({ "id": entry.manga_id, "title": entry.title, "cover": entry.cover }), context.api.base()), resume: entry }
                     } }
                 }
             }

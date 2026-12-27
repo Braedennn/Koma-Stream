@@ -3,11 +3,18 @@ use dioxus::prelude::*;
 use crate::state::PersistentState;
 use std::collections::BTreeMap;
 
+const SKIP_SECONDS: [u32; 5] = [5, 10, 15, 30, 60];
+
 #[component]
 pub fn SettingsDialog() -> Element {
     let context = use_context::<AppContext>();
     let mut category = use_signal(|| "playback");
+    // Custom was picked, even if its number is also a chip.
+    let mut custom_skip = use_signal(|| false);
     let settings = context.state.read().saved.settings.clone();
+    let skip = settings.skip_seconds;
+    let custom = custom_skip() || !SKIP_SECONDS.contains(&skip);
+    let set_skip = move |seconds: u32| context.update_saved(|saved| saved.settings.skip_seconds = seconds.clamp(1, 600));
     rsx! {
         dialog { class: "modal settings-modal", id: "settings", aria_labelledby: "settings-title",
             onmounted: move |_| { document::eval("document.getElementById('settings')?.showModal()"); },
@@ -60,10 +67,19 @@ pub fn SettingsDialog() -> Element {
                 div { class: "settings-pane", id: "settings-pane-playback", role: "tabpanel", aria_labelledby: "settings-tab-playback", "data-settings-pane": "playback", hidden: category() != "playback",
                     section { class: "settings-group",
                         h3 { "Preferred audio" }
-                        p { class: "settings-note", "Choose Japanese audio with subtitles or English dubbed audio. If the English dub is unavailable for an episode, Koma falls back to subtitles for that episode." }
+                        p { class: "settings-note", "Choose Japanese audio with subtitles or dubbed audio. If an episode has no dub, Koma falls back to subtitles for that episode." }
                         div { class: "seg-ctl", role: "radiogroup", aria_label: "Preferred audio",
                             button { r#type: "button", role: "radio", "data-set-audio": "sub", aria_checked: settings.preferred_audio == "sub", onclick: move |_| context.update_saved(|saved| saved.settings.preferred_audio = "sub".into()), Icon { name: "cc" }, "Subtitles" }
-                            button { r#type: "button", role: "radio", "data-set-audio": "dub", aria_checked: settings.preferred_audio == "dub", onclick: move |_| context.update_saved(|saved| saved.settings.preferred_audio = "dub".into()), Icon { name: "mic" }, "English dub" }
+                            button { r#type: "button", role: "radio", "data-set-audio": "dub", aria_checked: settings.preferred_audio == "dub", onclick: move |_| context.update_saved(|saved| saved.settings.preferred_audio = "dub".into()), Icon { name: "mic" }, "Dub" }
+                        }
+                    }
+                    section { class: "settings-group",
+                        h3 { "Dub language" }
+                        p { class: "settings-note", "When you pick Dub, Koma plays this language if the episode has it and English if not. Most shows only have an English dub." }
+                        div { class: "lang-list", role: "radiogroup", aria_label: "Dub language",
+                            for (code, label) in crate::state::DUB_LANGUAGES {
+                                button { r#type: "button", role: "radio", "data-set-dub": code, aria_checked: settings.dub_language == code, onclick: move |_| context.update_saved(|saved| saved.settings.dub_language = code.into()), "{label}" }
+                            }
                         }
                     }
                     section { class: "settings-group",
@@ -72,6 +88,27 @@ pub fn SettingsDialog() -> Element {
                         div { class: "seg-ctl", role: "radiogroup", aria_label: "Picture in full screen",
                             button { r#type: "button", role: "radio", "data-set-picture": "fill", aria_checked: settings.picture == "fill", onclick: move |_| context.update_saved(|saved| saved.settings.picture = "fill".into()), "Fit to the screen" }
                             button { r#type: "button", role: "radio", "data-set-picture": "whole", aria_checked: settings.picture == "whole", onclick: move |_| context.update_saved(|saved| saved.settings.picture = "whole".into()), "The whole frame" }
+                        }
+                    }
+                    section { class: "settings-group",
+                        h3 { "Skip forward and back" }
+                        p { class: "settings-note", "How far the left and right arrow keys move the video." }
+                        div { class: "lang-list", role: "radiogroup", aria_label: "Skip forward and back",
+                            for seconds in SKIP_SECONDS {
+                                button { r#type: "button", role: "radio", aria_checked: !custom && skip == seconds, onclick: move |_| { custom_skip.set(false); set_skip(seconds); }, "{seconds} s" }
+                            }
+                            button { r#type: "button", role: "radio", aria_checked: custom, onclick: move |_| custom_skip.set(true), "Custom" }
+                        }
+                        if custom {
+                            div { class: "skip-custom",
+                                button { class: "btn btn-ghost btn-sm", r#type: "button", aria_label: "One second less", onclick: move |_| { custom_skip.set(true); set_skip(skip.saturating_sub(1)); }, "−" }
+                                input { r#type: "number", min: "1", max: "600", aria_label: "Seconds to skip", value: "{skip}", oninput: move |event| {
+                                    custom_skip.set(true);
+                                    if let Ok(seconds @ 1..=600) = event.value().parse() { set_skip(seconds); }
+                                } }
+                                button { class: "btn btn-ghost btn-sm", r#type: "button", aria_label: "One second more", onclick: move |_| { custom_skip.set(true); set_skip(skip.saturating_add(1)); }, "+" }
+                                span { "seconds" }
+                            }
                         }
                     }
                     section { class: "settings-group",

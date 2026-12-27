@@ -6,6 +6,7 @@
   let hls = null;
   let upscaler = null;
   let nightAudio = null;
+  let step = 5; // seconds one skip moves
   let hlsPromise = null;
   let generation = 0;
   let picture = 'whole';
@@ -296,6 +297,7 @@
   window.komaRustMedia = {
     upscale(mode) { upscaler?.setMode(mode, true); },
     night(on) { nightAudio?.set(on); },
+    skipTime(seconds) { step = seconds; },
     load, play, pause, seek, volume, speed, fullscreen, quality, levels, ensureHls, position, tracks,
     selectSubtitle, seekClientX, volumeClientX, pictureMode, destroy,
     togglePlay() { const v = video(); if (v) v.paused ? play() : pause(); },
@@ -345,8 +347,8 @@
     const key = event.key.toLowerCase();
     const click = action => root.querySelector(`[data-act="${action}"]`)?.click();
     if (event.key === ' ' || key === 'k') { event.preventDefault(); click('play'); }
-    else if (event.key === 'ArrowRight') { event.preventDefault(); seek(v.currentTime + 5); }
-    else if (event.key === 'ArrowLeft') { event.preventDefault(); seek(v.currentTime - 5); }
+    else if (event.key === 'ArrowRight') { event.preventDefault(); seek(v.currentTime + step); }
+    else if (event.key === 'ArrowLeft') { event.preventDefault(); seek(v.currentTime - step); }
     else if (key === 'l') { event.preventDefault(); seek(v.currentTime + 10); }
     else if (key === 'j') { event.preventDefault(); seek(v.currentTime - 10); }
     else if (event.key === 'ArrowUp') { event.preventDefault(); volume(v.volume + 0.1); }
@@ -361,7 +363,7 @@
   });
 
   if ('mediaSession' in navigator) {
-    const actions = { play, pause, stop: pause, previoustrack: () => player()?.querySelector('[data-act="prev"]')?.click(), nexttrack: () => player()?.querySelector('[data-act="next"]')?.click(), seekbackward: () => seek((video()?.currentTime || 0) - 10), seekforward: () => seek((video()?.currentTime || 0) + 10), seekto: details => seek(details.seekTime) };
+    const actions = { play, pause, stop: pause, previoustrack: () => player()?.querySelector('[data-act="prev"]')?.click(), nexttrack: () => player()?.querySelector('[data-act="next"]')?.click(), seekbackward: () => seek((video()?.currentTime || 0) - step), seekforward: () => seek((video()?.currentTime || 0) + step), seekto: details => seek(details.seekTime) };
     for (const [action, handler] of Object.entries(actions)) {
       try { navigator.mediaSession.setActionHandler(action, handler); } catch { /* unsupported action */ }
     }

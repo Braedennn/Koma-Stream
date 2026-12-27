@@ -233,27 +233,31 @@ test('an explicitly Hindi-labelled source can verify a muxed HLS track or direct
   assert.equal(mp4.data.playbackMode, 'mp4');
 });
 
-test('full resolution forces old regional links to English and shares their cache', async () => {
+test('a dub in the wanted language plays when the episode has it, and the English one when not', async () => {
   calls.length = 0;
-  const hindiRes = respond();
-  await streaming.proxyJson({ method: 'GET', headers: { 'x-koma-deadline': '10000' } }, hindiRes, '/watch', '?ep=4&type=dub&source=anikoto&dubLang=hi');
-  assert.equal(hindiRes.status, 200);
-  assert.equal(JSON.parse(hindiRes.body).server, 'English');
-  assert.match(JSON.parse(hindiRes.body).hlsProxyUrl, /[?&]lang=en/);
-  assert.equal(calls.length, 1);
+  const koreanRes = respond();
+  await streaming.proxyJson({ method: 'GET', headers: { 'x-koma-deadline': '10000' } }, koreanRes, '/watch', '?ep=4&type=dub&source=anikoto&dubLang=ko');
+  assert.equal(koreanRes.status, 200);
+  const korean = JSON.parse(koreanRes.body);
+  assert.equal(korean.server, 'English');
+  assert.match(korean.hlsProxyUrl, /[?&]lang=en/);
+  assert.equal(korean.dubLang, 'en');
+  assert.deepEqual(korean.dubLangs, ['en']);
+  assert.equal(calls.length, 1, 'the fall back asks for nothing extra');
   assert.equal(calls[0].source, 'anikoto');
 
   const frenchRes = respond();
-  await streaming.proxyJson({ method: 'GET', headers: { 'x-koma-deadline': '10000' } }, frenchRes, '/watch', '?ep=4&type=dub&source=anikoto&dubLang=fr');
+  await streaming.proxyJson({ method: 'GET', headers: { 'x-koma-deadline': '10000' } }, frenchRes, '/watch', '?ep=1&type=dub&source=anikoto&dubLang=fr&server=French');
   assert.equal(frenchRes.status, 200);
-  assert.equal(frenchRes.body, hindiRes.body, 'regional aliases reuse the canonical English cache entry');
-  assert.equal(calls.length, 1);
+  const french = JSON.parse(frenchRes.body);
+  assert.match(french.hlsProxyUrl, /[?&]lang=fr/);
+  assert.equal(french.dubLang, 'fr');
 });
 
 test('an obsolete DesiDub source deep link falls back to the English source path', async () => {
   calls.length = 0;
   const response = respond();
-  await streaming.proxyJson({ method: 'GET', headers: { 'x-koma-deadline': '10000' } }, response, '/watch', '?ep=4&type=dub&source=desidub&dubLang=hi&fresh=1');
+  await streaming.proxyJson({ method: 'GET', headers: { 'x-koma-deadline': '10000' } }, response, '/watch', '?ep=4&type=dub&source=desidub&dubLang=ko&fresh=1');
   assert.equal(response.status, 200);
   assert.equal(JSON.parse(response.body).server, 'English');
   assert.ok(calls.length > 0);

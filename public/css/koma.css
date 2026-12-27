@@ -1086,6 +1086,10 @@ html.android:not(.tv) .settings-modal input, html.android:not(.tv) .settings-mod
   transition: background var(--dur-ui) var(--ease-soft), border-color var(--dur-ui) var(--ease-soft), color var(--dur-ui) var(--ease-soft), transform var(--dur-ui) var(--ease-out), box-shadow var(--dur-ui) var(--ease-soft);
 }
 .lang-list button:hover { color: var(--text); border-color: var(--text-3); }
+.skip-custom { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--text-2); font-size: 14px; }
+.skip-custom input { width: 76px; min-height: 38px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; text-align: center; }
+html.tv .skip-custom { font-size: 18px; }
+html.tv .skip-custom button { flex: 1; } /* the remote moves by column: every chip has a button under it */
 .lang-list button:active { transform: scale(.97); }
 .lang-list button[aria-checked="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); box-shadow: var(--shadow-1); }
 

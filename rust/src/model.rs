@@ -218,12 +218,13 @@ pub fn media_list(value: &Value, key: &str) -> Vec<Media> {
         .collect()
 }
 
+/// Text at a path. The server sends "" for what it doesn't know, so that counts as nothing.
 pub fn string_at(value: &Value, path: &[&str]) -> Option<String> {
     let mut current = value;
     for segment in path {
         current = current.get(*segment)?;
     }
-    current.as_str().map(ToOwned::to_owned)
+    current.as_str().filter(|text| !text.is_empty()).map(ToOwned::to_owned)
 }
 
 pub fn pretty(value: &str) -> String {
@@ -338,6 +339,12 @@ fn decode_entities(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_manga_without_a_last_chapter_shows_no_chapter() {
+        let card = MangaCard::from_value(&serde_json::json!({ "id": "a", "title": "T", "lastChapter": "", "cover": "" }), "");
+        assert_eq!((card.latest_chapter, card.cover), (None, None));
+    }
 
     #[test]
     fn display_title_prefers_english_then_romaji() {

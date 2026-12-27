@@ -6,7 +6,7 @@ import { nextPlayable, sleepStops } from '../autoplay.js';
 import { addToList, readProgress, setWatched, watchedSet, writeProgress, journalEpisode, showInContinue } from '../store.js';
 import { $, $$, big, card, episodeIndex, episodeTag, esc, icon, img, initRails, listBtn, name, plain, row, setTitle, toast, when, ytId } from '../ui.js';
 import { Player, ccLangPref, ensureHls, getPref, setPref } from '../player.js';
-import { streamWatch, getAudioPref, getDubLanguage, setAudioPref, initAudioBadges, audioCounts, dubLanguageName, normalizeDubLang } from '../streaming.js';
+import { streamWatch, getAudioPref, getDubLanguage, setAudioPref, setDubLanguage, initAudioBadges, audioCounts, dubLanguageName, normalizeDubLang } from '../streaming.js';
 import { openDownloads, paintDownload } from '../download.js';
 import { openSubtitleSearch } from '../subtitles.js';
 import { nextPart } from '../franchise.js';
@@ -27,7 +27,6 @@ export async function watch(root, { params: [id], query, alive }) {
   // player library, and the stream for the episode we'll most likely open.
   ensureHls();
   const wantType = query.get('type') === 'dub' || query.get('type') === 'sub' ? query.get('type') : getAudioPref();
-  // Dub deep links always mean English, including links saved by older builds.
   const wantDubLang = query.get('type') === 'dub' ? normalizeDubLang(query.get('dubLang')) : getDubLanguage();
   const asked = Number(query.get('ep'));
   // Only the explicit Continue link supplies a position. Start its
@@ -64,7 +63,9 @@ export async function watch(root, { params: [id], query, alive }) {
   const slotEp = readProgress()[a.id]?.ep; // the one you are in, or the one waiting after skipped filler
   let ep = list.find(e => e.n === asked) || aired.find(e => e.n === slotEp && !watchedSet(a.id).has(e.n)) || aired.find(e => !watchedSet(a.id).has(e.n)) || aired[0] || list[0];
   let type = wantType;
-  let dubLang = wantDubLang;
+  let dubLang = wantDubLang; // the language asked for
+  let heardLang = wantDubLang; // the one that plays: English where an episode lacks it
+  let toldNoDub = '';
   let mode = (query.get('mode') === 'trailer' || !ep) && yt ? 'trailer' : 'episode';
   let source = 'anikoto';
   let currentServer = '';
@@ -103,7 +104,8 @@ export async function watch(root, { params: [id], query, alive }) {
           <button class="btn btn-ghost btn-sm" type="button" data-room-open title="Watch together — share what you are watching">${icon('users')}<span class="lbl" data-room-label>Watch together</span></button>
           ${document.documentElement.classList.contains('tv') ? '' : `<button class="btn btn-ghost btn-sm" type="button" data-download title="Save episodes as video files">${icon('download')}<span class="lbl">Download</span></button>`}
           <button class="btn btn-ghost btn-sm btn-toggle" type="button" data-pref="autoNext" aria-label="Autoplay next episode" title="Play the next episode when this one ends">${icon('next')}<span class="lbl">Autoplay</span><span class="tg" aria-hidden="true"></span></button>
-          <button class="btn btn-ghost btn-sm btn-toggle" type="button" data-pref="skip" aria-label="Skip intro and outro" title="Jump past openings and endings automatically">${icon('skip')}<span class="lbl">Skip intro &amp; outro</span><span class="tg" aria-hidden="true"></span></button>
+          <button class="btn btn-ghost btn-sm btn-toggle" type="button" data-pref="skipIntro" aria-label="Skip intro" title="Jump past openings automatically">${icon('skip')}<span class="lbl">Skip</span><span>Intro</span><span class="tg" aria-hidden="true"></span></button>
+          <button class="btn btn-ghost btn-sm btn-toggle" type="button" data-pref="skipOutro" aria-label="Skip outro" title="Jump past endings automatically">${icon('skip')}<span class="lbl">Skip</span><span>Outro</span><span class="tg" aria-hidden="true"></span></button>
         </div>
       </div>
         <aside class="ep-panel" aria-label="Episodes">
@@ -266,6 +268,7 @@ export async function watch(root, { params: [id], query, alive }) {
     sleepTimer: () => ({ at: sleepAt, episodes: aired.filter(e => e === ep || (e.n > ep.n && !skipped(e.n))).map(e => e.n) }),
     onSleep: n => { sleepAt = n; },
     onAudio: t => switchAudio(t),
+    onDubLang: code => { setDubLanguage(code); dispatchEvent(new CustomEvent('koma:audio')); },
     onRestart: () => { if (mode === 'episode' && playable(ep)) writeProgress(a.id, null); }, // "start from the beginning" drops the saved point
     onRefresh: () => loadStream({ keepTime: true, fresh: true, avoidServer: currentServer }),
     onFindSubtitles: () => openSubtitleSearch(player, {
@@ -392,7 +395,7 @@ export async function watch(root, { params: [id], query, alive }) {
     // The television puts the focus on the player as soon as it is on the
     // screen - it is what the viewer came for.
     dispatchEvent(new CustomEvent('koma:player', { detail: { player } }));
-    player.setAudio({ type, canDub: dubAllowed(), counts: audio, dubLang });
+    player.setAudio({ type, canDub: dubAllowed(), counts: audio, dubLang: heardLang });
     player.el.drawerBody.addEventListener('click', e => {
       const b = e.target.closest('[data-ep]');
       if (!b || b.classList.contains('later')) return;
@@ -478,7 +481,7 @@ export async function watch(root, { params: [id], query, alive }) {
     // yet. Fall back to the sub for this episode only — the preference stays
     // as it is, and the dub button greys out.
     if (!r && type === 'dub' && lastErr?.status === 404) {
-      toast(`No ${dubLanguageName(dubLang)} dub for this episode — back to sub`);
+      toast(`No ${dubLanguageName(dubLang)} dub for this episode, back to sub`);
       type = 'sub'; epNoDub = true; syncUrl(); syncAudioUI(); syncPresence();
       publish();
       return loadStream();
@@ -543,12 +546,17 @@ export async function watch(root, { params: [id], query, alive }) {
     if (ep.n === asked) askedAt = 0; // one arrival, one resume; never reused on a later visit
     const downloaded = downloadedSubs.get(`${a.id}:${ep.n}`);
     currentServer = r.server || '';
+    heardLang = r.dubLang || 'en';
+    if (type === 'dub' && heardLang !== dubLang && toldNoDub !== dubLang) {
+      toldNoDub = dubLang; // once per visit: the next episodes are usually the same
+      toast(`No ${dubLanguageName(dubLang)} dub for this episode, playing ${dubLanguageName(heardLang)}`);
+    }
     p.load({
       src: r.hlsProxyUrl || r.mp4ProxyUrl || r.streamUrl,
       mode: r.playbackMode === 'mp4' ? 'mp4' : 'hls',
       title: name(a),
       ep: ep.n, epTitle: ep.title || '',
-      type, dubLang,
+      type, dubLang: heardLang, dubLangs: r.dubLangs,
       intro: r.intro, outro: r.outro,
       subtitles: [...(r.subtitles || []), ...(downloaded ? [downloaded] : [])],
       poster: ep.thumb || a.bannerImage || big(a),
@@ -557,7 +565,7 @@ export async function watch(root, { params: [id], query, alive }) {
       hasNext: Boolean(nextTarget()),
       hasPrev: Boolean(prevTarget()),
     });
-    p.setAudio({ type, canDub: dubAllowed(), counts: audio, dubLang });
+    p.setAudio({ type, canDub: dubAllowed(), counts: audio, dubLang: heardLang });
   }
 
   /** Update the surrounding page without replacing the fullscreen player. */
@@ -658,8 +666,8 @@ export async function watch(root, { params: [id], query, alive }) {
     dispatchEvent(new CustomEvent('koma:audio'));
   }
 
-  // Follow the audio preference. Dub language is fixed to English; an audio
-  // event while watching subtitles must not interrupt the Japanese stream.
+  // Follow the audio and dub language preferences. A dub language picked while
+  // watching subtitles must not interrupt the Japanese stream.
   addEventListener('koma:audio', function onAudio() {
     if (!alive()) return removeEventListener('koma:audio', onAudio);
     const want = getAudioPref();
@@ -691,14 +699,11 @@ export async function watch(root, { params: [id], query, alive }) {
   }
 
   function syncAudioUI() {
-    player?.setAudio({ type, canDub: dubAllowed(), counts: audio, dubLang });
+    player?.setAudio({ type, canDub: dubAllowed(), counts: audio, dubLang: heardLang });
   }
 
   function syncPrefUI() {
-    for (const b of $$('[data-pref]', root)) {
-      const on = b.dataset.pref === 'skip' ? getPref('skipIntro') || getPref('skipOutro') : getPref(b.dataset.pref);
-      b.setAttribute('aria-pressed', Boolean(on));
-    }
+    for (const b of $$('[data-pref]', root)) b.setAttribute('aria-pressed', Boolean(getPref(b.dataset.pref)));
   }
   addEventListener('koma:prefs', function onPrefs(e) { if (!alive()) return removeEventListener('koma:prefs', onPrefs); syncPrefUI(); if (e.detail.key === 'skipFiller') { updateUI(); prepareRelated(); } });
 
@@ -761,7 +766,7 @@ export async function watch(root, { params: [id], query, alive }) {
     if (roomBtn) { openRoomDialog(); return; }
 
     if (e.target.closest('[data-download]')) {
-      if (playable(ep)) openDownloads({ anilistId: a.id, ep: ep.n, type, episodes: aired.map(e => e.n) });
+      if (playable(ep)) openDownloads({ anilistId: a.id, ep: ep.n, type, dubLang, episodes: aired.map(e => e.n) });
       return;
     }
 
@@ -774,9 +779,8 @@ export async function watch(root, { params: [id], query, alive }) {
     const pref = e.target.closest('[data-pref]');
     if (pref) {
       const on = pref.getAttribute('aria-pressed') !== 'true';
-      if (pref.dataset.pref === 'skip') { setPref('skipIntro', on); setPref('skipOutro', on); }
-      else setPref(pref.dataset.pref, on);
-      toast(`${pref.dataset.pref === 'skip' ? 'Skip intro & outro' : 'Autoplay next episode'} ${on ? 'on' : 'off'}`);
+      setPref(pref.dataset.pref, on);
+      toast(`${pref.getAttribute('aria-label')} ${on ? 'on' : 'off'}`);
       return;
     }
 

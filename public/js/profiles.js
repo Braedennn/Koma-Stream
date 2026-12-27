@@ -17,7 +17,7 @@ export const PROFILE_STORAGE_KEYS = Object.freeze([
   ...PROFILE_CONTENT_KEYS,
   'koma.tv.recent-searches', 'koma.anilist', 'koma.myanimelist',
   'koma.sync.queue', 'koma.sync.queue.myanimelist', 'koma.account.provider',
-  'koma.opensubtitles', 'koma.player', 'koma.audio', 'koma.previews',
+  'koma.opensubtitles', 'koma.player', 'koma.audio', 'koma.dub', 'koma.previews',
 ]);
 
 export const profilesEnabled = () => {

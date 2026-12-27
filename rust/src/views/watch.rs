@@ -146,14 +146,8 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
             crate::resume::checkpoint(anime_id, number, 0.0, Some(false));
         }
     });
-    let audio = use_signal(|| -> String {
-        let preferred = context.state.peek().saved.settings.preferred_audio.clone();
-        if preferred == "dub" {
-            "dub".into()
-        } else {
-            "sub".into()
-        }
-    });
+    // "sub", or "dub-" and the language asked for.
+    let audio = use_signal(|| context.state.peek().saved.settings.audio());
     let mut stream_retry = use_signal(|| 0_u32);
     let mut recovery = use_signal(|| None::<StartupRetry>);
     let mut start_position = use_signal(|| 0.0_f64);
@@ -268,6 +262,8 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
     use_effect(move || if current_episode() > *sleep_at.peek() { sleep_at.set(0); });
     let night_mode = use_memo(move || context.state.read().saved.settings.night_mode);
     use_effect(move || media_command(&format!("night({})", night_mode())));
+    let skip_seconds = use_memo(move || context.state.read().saved.settings.skip_seconds);
+    use_effect(move || media_command(&format!("skipTime({})", skip_seconds())));
 
     use_effect(move || {
         if episode != 0 || *auto_selected.peek() {
@@ -305,6 +301,22 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
         context.update_saved(|saved| {
             saved.continue_hidden.remove(&anime_id);
         });
+    });
+
+    // Said once per visit: the next episodes are usually the same.
+    let mut told_no_dub = use_signal(String::new);
+    use_effect(move || {
+        let stream = active_stream.read();
+        let Some(Ok(stream)) = &*stream else { return };
+        let wanted = audio.peek().clone();
+        let Some((_, language)) = wanted.split_once('-') else { return };
+        if stream.audio != "dub" || *told_no_dub.peek() == wanted { return; }
+        let heard = stream.data["dubLang"].as_str().unwrap_or("en");
+        if heard == language { return; }
+        let name = crate::state::dub_language_name;
+        let mut state = context.state;
+        state.write().notice = Some(format!("No {} dub for this episode, playing {}", name(language), name(heard)));
+        told_no_dub.set(wanted);
     });
 
     // Episode titles and air dates can arrive after playback starts.
@@ -445,7 +457,7 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                 ep_no,
                 &ep_title,
                 &cover,
-                kind == "dub",
+                kind.starts_with("dub"),
                 !playing_now,
                 now,
                 total,
@@ -518,11 +530,16 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
     let stream_error = stream_snapshot
         .as_ref()
         .and_then(|result| result.as_ref().err());
-    let preferred_audio = audio();
+    let preferred_audio = if audio().starts_with("dub") { "dub".to_owned() } else { "sub".into() };
     let effective_audio = resolved
         .as_ref()
         .map(|stream| stream.audio.clone())
         .unwrap_or(preferred_audio);
+    let heard_language = resolved.as_ref().and_then(|stream| stream.data["dubLang"].as_str()).unwrap_or("en").to_owned();
+    let dub_languages = resolved.as_ref().filter(|_| effective_audio == "dub")
+        .and_then(|stream| stream.data["dubLangs"].as_array())
+        .map(|codes| codes.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>())
+        .unwrap_or_default();
     let embed = resolved.as_ref().and_then(|stream| {
         let has_file = media_url(&stream.data).is_some();
         (!has_file)
@@ -600,7 +617,8 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
     let query = find().trim().to_lowercase();
     let audio_sub_count = data.audio.as_ref().map(|counts| counts.sub).unwrap_or(0);
     let audio_dub_count = data.audio.as_ref().map(|counts| counts.dub).unwrap_or(0);
-    let can_dub = data
+    // The counts are of English dubs; they say nothing about other languages.
+    let can_dub = settings.dub_language != "en" || data
         .audio
         .as_ref()
         .map(|counts| counts.dub > 0)
@@ -645,7 +663,7 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                 }
                 div {
                     id: "koma-player",
-                    hidden:trailer_mode(),"data-anime":anime_id,"data-episode":current,"data-audio-type":effective_audio.clone(),
+                    hidden:trailer_mode(),"data-anime":anime_id,"data-episode":current,"data-audio-type":effective_audio.clone(),"data-dub-lang":heard_language.clone(),
                     class: player_class,
                     tabindex: "0",
                     onmounted: move |_| {
@@ -959,8 +977,8 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                                 }
                                 div { class: "kp-side",
                                     div { class: "kp-audio", role: "group", aria_label: "Audio",
-                                        button { r#type: "button", "data-audio": "sub", aria_pressed: effective_audio == "sub", title: if audio_sub_count > 0 { "{audio_sub_count} subbed episodes" } else { "Japanese audio, subtitles" }, onclick: move |_| switch_audio(context, audio, "sub"), "SUB" if audio_sub_count > 0 { small { "{audio_sub_count}" } } }
-                                        button { r#type: "button", "data-audio": "dub", aria_pressed: effective_audio == "dub", disabled: !can_dub, title: if can_dub { "English dub" } else { "No English dub available" }, onclick: move |_| switch_audio(context, audio, "dub"), "DUB" if audio_dub_count > 0 { small { "{audio_dub_count}" } } }
+                                        button { r#type: "button", "data-audio": "sub", aria_pressed: effective_audio == "sub", title: if audio_sub_count > 0 { "{audio_sub_count} subbed episodes" } else { "Japanese audio, subtitles" }, onclick: move |_| switch_audio(context, audio, "sub", None), "SUB" if audio_sub_count > 0 { small { "{audio_sub_count}" } } }
+                                        button { r#type: "button", "data-audio": "dub", aria_pressed: effective_audio == "dub", disabled: !can_dub, title: if can_dub { "Dub" } else { "No dub available" }, onclick: move |_| switch_audio(context, audio, "dub", None), "DUB" if audio_dub_count > 0 { small { "{audio_dub_count}" } } }
                                     }
                                     if !subtitles.is_empty() {
                                         button { class: if captions() { "kp-ic on" } else { "kp-ic" }, "data-act": "cc", aria_label: "Subtitles", aria_pressed: captions(), onclick: move |_| {
@@ -990,6 +1008,9 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                                 quality,
                                 levels: levels(),
                                 picture: picture.clone(),
+                                dub_languages: dub_languages.clone(),
+                                dub_language: heard_language.clone(),
+                                audio,
                                 menu_open,
                                 search_subtitles,
                                 sleep_at,
@@ -1018,12 +1039,10 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                     }
                     div { class: "pb-right",
                         button { class: "btn btn-ghost btn-sm", r#type: "button", "data-room-open": true, title: "Watch together — share what you are watching", onclick: move |_| {document::eval("window.komaFeatures.openRoom()");}, Icon { name: "users" }, span { class: "lbl", "data-room-label": true, "Watch together" } }
-                        if cfg!(windows) { button { class: "btn btn-ghost btn-sm", r#type: "button", title: "Save episodes as video files", onclick: { let (kind, episodes) = (effective_audio.clone(), data.episodes.iter().filter(|entry| !entry.later).map(|entry| entry.n).collect::<Vec<_>>()); move |_| crate::download::open(crate::download::Offer { anime_id, kind: kind.clone(), episode: current, episodes: episodes.clone() }) }, Icon { name: "download" }, span { class: "lbl", {crate::download::label()} } } }
+                        if cfg!(windows) { button { class: "btn btn-ghost btn-sm", r#type: "button", title: "Save episodes as video files", onclick: { let (kind, episodes) = (if effective_audio == "dub" { context.state.peek().saved.settings.audio() } else { "sub".into() }, data.episodes.iter().filter(|entry| !entry.later).map(|entry| entry.n).collect::<Vec<_>>()); move |_| crate::download::open(crate::download::Offer { anime_id, kind: kind.clone(), episode: current, episodes: episodes.clone() }) }, Icon { name: "download" }, span { class: "lbl", {crate::download::label()} } } }
                         button { class: "btn btn-ghost btn-sm btn-toggle", r#type: "button", "data-pref": "autoNext", aria_label: "Autoplay next episode", aria_pressed: settings.auto_next, title: "Play the next episode when this one ends", onclick: move |_| context.update_saved(|saved| saved.settings.auto_next = !saved.settings.auto_next), Icon { name: "next" }, span { class: "lbl", "Autoplay" }, span { class: "tg", aria_hidden: "true" } }
-                        button { class: "btn btn-ghost btn-sm btn-toggle", r#type: "button", "data-pref": "skip", aria_label: "Skip intro and outro", aria_pressed: settings.skip_intro || settings.skip_outro, title: "Jump past openings and endings automatically", onclick: move |_| {
-                            let enabled = !(settings.skip_intro || settings.skip_outro);
-                            context.update_saved(|saved| { saved.settings.skip_intro = enabled; saved.settings.skip_outro = enabled; });
-                        }, Icon { name: "skip" }, span { class: "lbl", "Skip intro & outro" }, span { class: "tg", aria_hidden: "true" } }
+                        button { class: "btn btn-ghost btn-sm btn-toggle", r#type: "button", "data-pref": "skipIntro", aria_label: "Skip intro", aria_pressed: settings.skip_intro, title: "Jump past openings automatically", onclick: move |_| context.update_saved(|saved| saved.settings.skip_intro = !saved.settings.skip_intro), Icon { name: "skip" }, span { class: "lbl", "Skip" }, span { "Intro" }, span { class: "tg", aria_hidden: "true" } }
+                        button { class: "btn btn-ghost btn-sm btn-toggle", r#type: "button", "data-pref": "skipOutro", aria_label: "Skip outro", aria_pressed: settings.skip_outro, title: "Jump past endings automatically", onclick: move |_| context.update_saved(|saved| saved.settings.skip_outro = !saved.settings.skip_outro), Icon { name: "skip" }, span { class: "lbl", "Skip" }, span { "Outro" }, span { class: "tg", aria_hidden: "true" } }
                     }
                 }
                 aside { class: "ep-panel", aria_label: "Episodes",
@@ -1109,6 +1128,9 @@ fn PlayerMenu(
     quality: Signal<u32>,
     levels: Vec<u32>,
     picture: String,
+    dub_languages: Vec<String>,
+    dub_language: String,
+    audio: Signal<String>,
     menu_open: Signal<bool>,
     sleep_at: Signal<u32>,
     sleep_choices: Vec<u32>,
@@ -1148,6 +1170,14 @@ fn PlayerMenu(
                             media_command(&format!("upscale('{value}')"));
                             menu_open.set(false);
                         }
+                    }
+                }
+            }
+            if dub_languages.len() > 1 {
+                div { class: "kp-sec",
+                    h5 { "Dub language" }
+                    for code in dub_languages {
+                        MenuRadio { checked: dub_language == code, label: crate::state::dub_language_name(&code).to_owned(), onclick: move |_| { menu_open.set(false); switch_audio(context, audio, "dub", Some(code.clone())); } }
                     }
                 }
             }
@@ -1267,11 +1297,15 @@ fn refresh_levels(mut levels: Signal<Vec<u32>>) {
     });
 }
 
-fn switch_audio(context: AppContext, mut audio: Signal<String>, kind: &'static str) {
-    if audio.peek().as_str() == kind { return; }
+fn switch_audio(context: AppContext, mut audio: Signal<String>, kind: &'static str, language: Option<String>) {
+    context.update_saved(|saved| {
+        saved.settings.preferred_audio = kind.into();
+        if let Some(language) = language { saved.settings.dub_language = language; }
+    });
+    let wanted = context.state.peek().saved.settings.audio();
+    if *audio.peek() == wanted { return; }
     media_command("destroy()");
-    audio.set(kind.into());
-    context.update_saved(|saved| saved.settings.preferred_audio = kind.into());
+    audio.set(wanted);
 }
 
 fn change_episode(
@@ -1451,10 +1485,11 @@ async fn resolve_stream(
     kind: &str,
     request: StreamRequest,
 ) -> Result<ResolvedStream, ApiError> {
+    let (kind, language) = kind.split_once('-').unwrap_or((kind, "en"));
     let mut path = format!(
         "/api/stream/watch?source=anikoto&fallback=animeheaven&anilistId={anime_id}&ep={episode}&type={kind}"
     );
-    if kind == "dub" { path.push_str("&dubLang=en"); }
+    if kind == "dub" { path.push_str("&dubLang="); path.push_str(language); }
     let resume = request == StreamRequest::Resume;
     if !resume && request != StreamRequest::Normal { path.push_str("&fresh=1"); }
     if let StreamRequest::Recover(server) = &request {
@@ -1804,13 +1839,13 @@ mod tests {
             let (mut socket, _) = server.accept().unwrap();
             let mut lines = BufReader::new(&socket).lines().map_while(Result::ok);
             let request = lines.next().unwrap();
-            assert!(request.contains("anilistId=159042&ep=6&type=dub&dubLang=en&fresh=1&avoidServer=Xanime "));
+            assert!(request.contains("anilistId=159042&ep=6&type=dub&dubLang=es&fresh=1&avoidServer=Xanime "));
             for line in lines { if line.is_empty() { break; } }
             write!(socket, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{{}}").unwrap();
         });
         let result = tokio::runtime::Builder::new_current_thread()
             .enable_all().build().unwrap()
-            .block_on(resolve_stream(&api, 159042, 6, "dub", StreamRequest::Recover("Xanime".into())));
+            .block_on(resolve_stream(&api, 159042, 6, "dub-es", StreamRequest::Recover("Xanime".into())));
         worker.join().unwrap();
         assert_eq!(result.unwrap().audio, "dub");
     }

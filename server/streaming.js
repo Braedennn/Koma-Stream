@@ -13,7 +13,7 @@ import { gql } from './anilist.js';
 import { showData } from './show-data.js';
 import { withProviders, providerWatch } from './stream-providers.js';
 import { rest as restSite } from './site-limit.js';
-import { AUDIO_LANG, audioLanguageName, chooseAudio, normalizeDubLang, trackLang } from './audio-lang.js';
+import { AUDIO_LANG, audioLanguageName, chooseAudio, dubLangs, normalizeDubLang, trackLang } from './audio-lang.js';
 import { anikotoCandidates, anikotoEntry, anikotoEpisodes, findProven, generic, heavenSearch, matchOffset, parseTitle, pickPart, samePart, searchTitle } from './part-map.js';
 
 import { streamingBase as BASE } from './backend-ports.js';
@@ -547,8 +547,8 @@ const PLAN_TTL = 30 * 60e3;
  * sites are asked directly - from this machine - and the answer can name the
  * one that is out of reach.
  *
- * The answer is remembered for a minute: the next attempt fails the same way,
- * and the check should not be paid for twice.
+ * A good answer is remembered for a minute. A bad one only for a few seconds:
+ * the site may be back by the next attempt, and must not be reported as gone.
  */
 const SOURCE_SITES = process.env.KOMA_SOURCE_SITES
   // A different set of sources can be named, for a mirror or for a test.
@@ -567,13 +567,14 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 
 let sourceHealth = { at: 0, sites: [] };
 async function checkSources() {
-  if (Date.now() - sourceHealth.at < 60e3) return sourceHealth.sites;
+  if (Date.now() - sourceHealth.at < (sourceHealth.sites.every(s => s.ok) ? 60e3 : 4e3)) return sourceHealth.sites;
   const sites = await Promise.all(SOURCE_SITES.map(async s => {
     try {
       const r = await fetch(`https://${s.host}/`, {
         method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(6000),
         headers: { 'user-agent': UA, accept: 'text/html,*/*' },
       });
+      r.body?.cancel().catch(() => {});
       // The sites that only answer the exact request they are given still
       // count as reachable as soon as they answer at all.
       return { ...s, ok: r.status > 0 && r.status < 400, status: r.status };
@@ -593,7 +594,8 @@ async function sourceProblem(sites = null) {
   const parts = [];
   if (catalogue.length) parts.push(`the source sites ${catalogue.map(s => s.name).join(' and ')} could not be reached (${catalogue.map(s => s.error || `answered ${s.status}`).join(', ')})`);
   if (playback.length) parts.push(`the video hosts ${playback.map(s => s.name).join(' and ')} could not be reached (${playback.map(s => s.error || `answered ${s.status}`).join(', ')})`);
-  return parts.length ? ` ${parts.join('; ')}.` : '';
+  const text = parts.join('; ').replaceAll('TimeoutError', 'timed out');
+  return text && ` ${text[0].toUpperCase()}${text.slice(1)}.`;
 }
 
 /**
@@ -806,7 +808,7 @@ async function partEpisodes(anilistId, plan) {
 async function resolveWatch(search, req, finished = () => false) {
   const q = new URLSearchParams(search);
   const type = q.get('type') || 'sub';
-  const want = type === 'dub' ? AUDIO_LANG.dub : AUDIO_LANG.sub;
+  const want = type === 'dub' ? normalizeDubLang(q.get('dubLang')) : AUDIO_LANG.sub;
   // Everything below happens inside this budget. A source that hangs must not
   // push the answer past the browser's patience - and the viewer has to be
   // told what stopped it.
@@ -844,15 +846,15 @@ async function resolveWatch(search, req, finished = () => false) {
   }
   q.delete('fallback');
   if (type === 'dub') {
-    // English dub only: never send an old regional deep link to DesiDub.
-    const english = options.filter(o => o.source !== 'desidub');
-    options.splice(0, options.length, ...(english.length ? english : [{ source: 'anikoto', offset: 0 }]));
+    // DesiDub refuses automated access: never send an old deep link there.
+    const open = options.filter(o => o.source !== 'desidub');
+    options.splice(0, options.length, ...(open.length ? open : [{ source: 'anikoto', offset: 0 }]));
   }
   let last = null, mismatch = null, ranOut = false;
   for (const opt of options) {
     if (finished()) return null;
     if (Date.now() >= deadline) { ranOut = true; break; }
-    const r = await watchOn(opt, q, req, type, deadline, want, finished);
+    const r = await watchOn(opt, q, req, type, deadline, want, finished, type === 'dub' && want !== 'en');
     if (finished()) return null;
     if (r.status === 200) return r;
     if (r.langMismatch) mismatch = mismatch || r;
@@ -930,10 +932,16 @@ function pinnedTo(p, server, fresh = false) {
   return q;
 }
 
-/** One source, one episode — the episode number the way that source counts it. */
 export { checkSources, sourceProblem };
 
-export async function watchOn(opt, q, req, type, deadline, want = AUDIO_LANG[type] || AUDIO_LANG.sub, finished = () => false) {
+/**
+ * One source, one episode — the episode number the way that source counts it.
+ *
+ * `orEnglish`: a mirror without the wanted dub plays its English one. The mirrors
+ * of an episode carry the same tracks, so walking them all first would only make
+ * nearly every episode start later.
+ */
+export async function watchOn(opt, q, req, type, deadline, want = AUDIO_LANG[type] || AUDIO_LANG.sub, finished = () => false, orEnglish = false) {
   // Every call in here is given only the time that is left. A mirror that
   // hangs must not eat the whole budget: the other mirrors and the other
   // sources still have to be tried inside it.
@@ -980,7 +988,7 @@ export async function watchOn(opt, q, req, type, deadline, want = AUDIO_LANG[typ
 
   // Direct files retain their historic English/sub behavior. Regional dubs
   // still walk the other mirrors: a later one may be HLS or name its language.
-  if ((r.data?.playbackMode === 'mp4' || r.data?.playbackMode === 'iframe') && (type !== 'dub' || want === 'en') && r.data?.server !== avoidServer) return r;
+  if ((r.data?.playbackMode === 'mp4' || r.data?.playbackMode === 'iframe') && (type !== 'dub' || want === 'en' || orEnglish) && r.data?.server !== avoidServer) return r;
 
   // The answer names the playlist the player will load, and a mirror can hand
   // back a link the host then refuses — the playlist answers 502 and the
@@ -1033,7 +1041,8 @@ export async function watchOn(opt, q, req, type, deadline, want = AUDIO_LANG[typ
     }
     // A playable mirror in the wrong language is not a match. Keep walking:
     // another mirror of the same episode may carry the requested track.
-    const lang = languageCheck(candidate, type, text, want);
+    let lang = languageCheck(candidate, type, text, want);
+    if (orEnglish && lang && !lang.ok) lang = languageCheck(candidate, type, text, 'en');
     if (lang && !lang.ok) { mismatch = lang; continue; }
     if (!direct && !(await mediaPlays(text, playlistQuery(candidate), Math.min(9000, left() || 1)))) {
       playbackFailed = true;
@@ -1042,6 +1051,11 @@ export async function watchOn(opt, q, req, type, deadline, want = AUDIO_LANG[typ
     }
     answer = candidate;
     answerLang = lang;
+    if (type === 'dub') {
+      // What plays, and what this episode could play instead.
+      Object.assign(answer.data, { dubLang: lang?.want || 'en', dubLangs: dubLangs(text) });
+      answer.body = JSON.stringify(answer.data);
+    }
     break;
   }
   if (!answer) {
@@ -1062,7 +1076,9 @@ export async function watchOn(opt, q, req, type, deadline, want = AUDIO_LANG[typ
     return { status: late ? 504 : 502, body: JSON.stringify({ error }), data: { error } };
   }
   // Only a playable mirror in the requested language is worth remembering.
-  if (answer.data?.server && answer.data?.playbackMode !== 'iframe') goodServer.set(key, answer.data.server);
+  // After a fall back to English that is only sure of the mirror that comes first anyway.
+  const sure = !orEnglish || answerLang?.want === want || answer.data?.server === preferred[0];
+  if (sure && answer.data?.server && answer.data?.playbackMode !== 'iframe') goodServer.set(key, answer.data.server);
   else goodServer.delete(key);
 
   // The playlist says which track to play, so the player is told.
@@ -1178,9 +1194,7 @@ export async function proxyJson(req, res, rest, search) {
   const q = new URLSearchParams(search || '');
   const fresh = q.get('fresh') === '1';
   q.delete('fresh');
-  // Old regional links share the English answer instead of creating their own
-  // cache entries or triggering a source path Koma no longer offers.
-  if (q.get('type') === 'dub') q.set('dubLang', 'en');
+  if (q.get('type') === 'dub') q.set('dubLang', normalizeDubLang(q.get('dubLang')));
   if (cacheable) q.sort();
   search = String(q) ? `?${q}` : '';
   const key = `${rest}${search}`;

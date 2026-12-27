@@ -57,7 +57,7 @@ async function enrichAnikoto(result: SiteIds, altTitle?: string | null): Promise
   }
   if (altTitle && altTitle !== result.title) {
     const altSlug = await findAnikotoSlug(altTitle, result.malId).catch(() => { result.unsure = true; return null; });
-    if (altSlug) result.siteIds.anikoto = altSlug;
+    if (altSlug) { result.siteIds.anikoto = altSlug; result.unsure = false; }
   }
   return result;
 }
@@ -68,7 +68,9 @@ const RECHECK_MS = 6 * 60 * 60 * 1000;
 // So it is looked for again much sooner - a blocked site should not keep the
 // show unplayable for hours after the block is gone.
 const RECHECK_EMPTY_MS = 5 * 60 * 1000;
-const RECHECK_UNSURE_MS = 60 * 1000;
+// A site that did not answer may answer a moment later. This has to be shorter than
+// the 5 seconds Koma waits before it tries again, or every retry gets the old failure.
+const RECHECK_UNSURE_MS = 3 * 1000;
 
 // While Anikoto rests, "not on Anikoto" only means it was not asked. Keeping that
 // answer would hide the show's main source for hours.
@@ -77,6 +79,32 @@ const anikotoResting = () => restLeft('anikoto.net') > 0;
 /** True when the entry has no source that can actually play anything. */
 function hasNoSource(result: SiteIds) {
   return !result.siteIds.anikoto && !result.siteIds.animeheaven && !result.siteIds.desidub;
+}
+
+const rechecks = new Map<string, Promise<SiteIds>>();
+
+/**
+ * Re-search sites that didn't have this anime at most every few hours, not on every
+ * request: the viewer waits for those searches.
+ * An entry with no source at all is looked for again much sooner: it is
+ * often the answer of a network that could not reach the sites.
+ */
+async function recheck(cacheKey: string, cached: SiteIds): Promise<SiteIds> {
+  // Whoever asks during a search waits for it; half an answer reads as "not there".
+  const running = rechecks.get(cacheKey);
+  if (running) return running;
+  const wait = cached.unsure ? RECHECK_UNSURE_MS : hasNoSource(cached) ? RECHECK_EMPTY_MS : RECHECK_MS;
+  if (Date.now() - (cached.checkedAt || 0) < wait || anikotoResting()) return cached;
+  const search = (async () => {
+    const before = Object.keys(cached.siteIds).length;
+    cached.unsure = false;
+    await Promise.all([enrichAnimeHeaven(cached, cached.altTitle), enrichAnikoto(cached, cached.altTitle)]);
+    cached.checkedAt = anikotoResting() ? 0 : Date.now();
+    if (Object.keys(cached.siteIds).length > before) cacheSet(cacheKey, cached);
+    return cached;
+  })().finally(() => rechecks.delete(cacheKey));
+  rechecks.set(cacheKey, search);
+  return search;
 }
 
 // MAL ID → AniList ID
@@ -127,23 +155,7 @@ export async function getSiteIds(anilistId: number, known?: KnownShow): Promise<
   const cached = cacheGet<SiteIds>(cacheKey);
   // Older versions kept "Unknown" for a day when AniList had turned the lookup down.
   if (cached && cached.title !== 'Unknown') {
-    // Re-search sites that didn't have this anime at most every few hours, not on every
-    // request: the viewer waits for those searches.
-    // An entry with no source at all is looked for again much sooner: it is
-    // often the answer of a network that could not reach the sites.
-    const wait = cached.unsure ? RECHECK_UNSURE_MS : hasNoSource(cached) ? RECHECK_EMPTY_MS : RECHECK_MS;
-    if (Date.now() - (cached.checkedAt || 0) < wait || anikotoResting()) return cached;
-    cached.checkedAt = Date.now();
-    cached.unsure = false;
-    const wasMissingAnimeHeaven = !cached.siteIds.animeheaven;
-    const wasMissingAnikoto = !cached.siteIds.anikoto;
-    const enriched = cached;
-    await Promise.all([enrichAnimeHeaven(cached, cached.altTitle), enrichAnikoto(cached, cached.altTitle)]);
-    if ((wasMissingAnimeHeaven && enriched.siteIds.animeheaven) || (wasMissingAnikoto && enriched.siteIds.anikoto)) {
-      cacheSet(cacheKey, enriched);
-    }
-    if (anikotoResting()) enriched.checkedAt = 0;
-    return enriched;
+    return recheck(cacheKey, cached);
   }
 
   // Build result shell using AniList (always reliable for title + malId)
@@ -201,23 +213,7 @@ export async function getSiteIdsByMal(malId: number): Promise<SiteIds | null> {
   const cacheKey = `siteids:mal:${malId}`;
   const cached = cacheGet<SiteIds>(cacheKey);
   if (cached) {
-    // Re-search sites that didn't have this anime at most every few hours, not on every
-    // request: the viewer waits for those searches.
-    // An entry with no source at all is looked for again much sooner: it is
-    // often the answer of a network that could not reach the sites.
-    const wait = cached.unsure ? RECHECK_UNSURE_MS : hasNoSource(cached) ? RECHECK_EMPTY_MS : RECHECK_MS;
-    if (Date.now() - (cached.checkedAt || 0) < wait || anikotoResting()) return cached;
-    cached.checkedAt = Date.now();
-    cached.unsure = false;
-    const wasMissingAnimeHeaven = !cached.siteIds.animeheaven;
-    const wasMissingAnikoto = !cached.siteIds.anikoto;
-    const enriched = cached;
-    await Promise.all([enrichAnimeHeaven(cached, cached.altTitle), enrichAnikoto(cached, cached.altTitle)]);
-    if ((wasMissingAnimeHeaven && enriched.siteIds.animeheaven) || (wasMissingAnikoto && enriched.siteIds.anikoto)) {
-      cacheSet(cacheKey, enriched);
-    }
-    if (anikotoResting()) enriched.checkedAt = 0;
-    return enriched;
+    return recheck(cacheKey, cached);
   }
 
   const details = await getAnimeDetails(malId).catch(() => null);

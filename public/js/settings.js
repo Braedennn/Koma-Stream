@@ -5,8 +5,8 @@
 // `koma.audio` for the preferred language, and the player's own preference
 // bag for everything playback-related.
 import { $, $$, esc, toast } from './ui.js';
-import { captionStyle, ccLangPref, getPref, pictureMode, setPref } from './player.js';
-import { getAudioPref, setAudioPref } from './streaming.js';
+import { captionStyle, ccLangPref, getPref, pictureMode, setPref, skipSeconds } from './player.js';
+import { getAudioPref, getDubLanguage, setAudioPref, setDubLanguage } from './streaming.js';
 import { previewsOn, setPreviewsOn } from './preview.js';
 import { motionAllowed, motionOn, setMotion } from './motion.js';
 import { account, activeProviderLabel, signOut } from './account.js';
@@ -33,6 +33,7 @@ const setTray = on => {
 
 let dlg = null;
 let activeCategory = 'playback';
+let customSkip = false; // Custom was picked, even if its number is also a chip
 
 function showCategory(name, focusTab = false) {
   if (!dlg?.querySelector(`[data-settings-pane="${name}"]`)) return;
@@ -54,6 +55,7 @@ function paint() {
   for (const b of $$('[data-set-audio]', dlg)) {
     b.setAttribute('aria-checked', String(b.dataset.setAudio === getAudioPref()));
   }
+  for (const b of $$('[data-set-dub]', dlg)) b.setAttribute('aria-checked', String(b.dataset.setDub === getDubLanguage()));
   // The language of the subtitles: the chip of the language that is picked.
   // Automatic is the catch-all - it means English - so it is checked when the
   // panel has nothing else to show.
@@ -65,6 +67,17 @@ function paint() {
     if (on) subHit = true;
   }
   if (!subHit) $('[data-set-subs=""]', dlg)?.setAttribute('aria-checked', 'true');
+  const skip = skipSeconds();
+  const custom = customSkip || !$(`[data-set-skip="${skip}"]`, dlg);
+  for (const b of $$('[data-set-skip]', dlg)) b.setAttribute('aria-checked', String(b.dataset.setSkip === (custom ? 'custom' : String(skip))));
+  $('[data-skip-custom]', dlg).hidden = !custom;
+  const skipInput = $('[data-skip-seconds]', dlg);
+  if (document.activeElement !== skipInput) skipInput.value = skip;
+  const root = document.documentElement.classList;
+  skipInput.disabled = root.contains('tv'); // a remote uses the buttons beside it
+  $('[data-skip-note]', dlg).textContent = root.contains('tv') ? 'How far left and right on the remote move the video.'
+    : window.KomaAndroid ? 'How far a double tap on the left or right side of the video moves it.'
+      : 'How far the left and right arrow keys move the video. On a touch screen, double tap the left or right side.';
   // The picture in full screen: the screen filled, or the whole frame.
   const pic = pictureMode();
   for (const b of $$('[data-set-picture]', dlg)) {
@@ -195,11 +208,26 @@ export function initSettings({ onTheme, onAudio } = {}) {
       onAudio?.(audio.dataset.setAudio);
       return;
     }
+    const dub = e.target.closest('[data-set-dub]');
+    if (dub) {
+      setDubLanguage(dub.dataset.setDub);
+      paint();
+      onAudio?.(getAudioPref());
+      return;
+    }
     // The language of the subtitles. The player is listening: the track on the
     // screen follows the pick at once.
     const sub = e.target.closest('[data-set-subs]');
     if (sub) {
       setPref('ccLang', sub.dataset.setSubs || '');
+      paint();
+      return;
+    }
+    const skip = e.target.closest('[data-set-skip], [data-skip-step]');
+    if (skip) {
+      const { setSkip, skipStep } = skip.dataset;
+      if (setSkip) customSkip = setSkip === 'custom';
+      setPref('skipSeconds', skipStep ? Math.min(600, Math.max(1, skipSeconds() + Number(skipStep))) : Number(setSkip) || skipSeconds());
       paint();
       return;
     }
@@ -267,6 +295,11 @@ export function initSettings({ onTheme, onAudio } = {}) {
   });
 
   dlg.addEventListener('input', e => {
+    if (e.target.matches('[data-skip-seconds]')) {
+      customSkip = true;
+      if (e.target.checkValidity() && e.target.value) setPref('skipSeconds', Number(e.target.value));
+      return;
+    }
     if (!e.target.matches('[data-cc-custom-font]')) return;
     setPref('ccCustomFont', e.target.value);
     const preview = $('[data-cc-preview]', dlg);
@@ -274,6 +307,7 @@ export function initSettings({ onTheme, onAudio } = {}) {
   });
 
   dlg.addEventListener('change', e => {
+    if (e.target.matches('[data-skip-seconds]')) { e.target.value = skipSeconds(); return; } // an impossible number goes back
     if (e.target.matches('[data-set-tray]')) {
       setTray(e.target.checked);
       toast(e.target.checked ? 'Closing the window keeps Koma playing in the tray' : 'Closing the window quits Koma');

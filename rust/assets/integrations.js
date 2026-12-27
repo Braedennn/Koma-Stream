@@ -7,7 +7,7 @@ let options = {}, prefs = {};
 const profileKey = k => k;
 const motionAllowed = () => !!options.previews;
 const account = () => ({name:options.name});
-const normalizeDubLang = () => 'en';
+const normalizeDubLang = code => /^[a-z]{2}$/.test(code || '') ? code : 'en';
 const fetch = (url, init) => window.fetch(new URL(url, base), init);
 const ensureHls = () => window.komaRustMedia.ensureHls(base+'/js/lib/hls.min.js');
 let serial = 0;
@@ -58,7 +58,7 @@ const rooms = (() => {
   }
   initRoom({playhead(){
     const v=video(), p=root();
-    return v && p && {animeId:Number(p.dataset.anime),ep:Number(p.dataset.episode),type:p.dataset.audioType,dubLang:'en',
+    return v && p && {animeId:Number(p.dataset.anime),ep:Number(p.dataset.episode),type:p.dataset.audioType,dubLang:p.dataset.dubLang||'en',
       t:v.currentTime,dur:v.duration||0,playing:!v.paused&&!v.ended};
   },remote:follow});
   for(const type of ['pause','play','seeked','loadedmetadata']) document.addEventListener(type,e=>{

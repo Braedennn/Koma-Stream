@@ -10,12 +10,14 @@ const AUDIO_KEY = profileKey('koma.audio');
 export const getAudioPref = () => { try { return localStorage.getItem(AUDIO_KEY) === 'dub' ? 'dub' : 'sub'; } catch { return 'sub'; } };
 export const setAudioPref = t => { try { localStorage.setItem(AUDIO_KEY, t === 'dub' ? 'dub' : 'sub'); } catch { /* private mode */ } };
 
-// Dub playback is English-only. These helpers keep old deep links and room
-// state compatible without allowing an obsolete regional preference to send
-// the scraper looking for audio Koma no longer offers.
-export const normalizeDubLang = () => 'en';
-export const getDubLanguage = () => 'en';
-export const dubLanguageName = () => 'English';
+// The dub language is a wish: the server plays English where an episode lacks it.
+const DUB_KEY = profileKey('koma.dub');
+export const normalizeDubLang = code => (/^[a-z]{2}$/.test(code || '') && code !== 'ja' ? code : 'en');
+export const getDubLanguage = () => { try { return normalizeDubLang(localStorage.getItem(DUB_KEY)); } catch { return 'en'; } };
+export const setDubLanguage = code => { try { localStorage.setItem(DUB_KEY, normalizeDubLang(code)); } catch { /* private mode */ } };
+export const dubLanguageName = code => {
+  try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) || code; } catch { return code; }
+};
 
 /* ---------- streaming API ---------- */
 export async function streamStatus() {
@@ -45,7 +47,7 @@ export const RESOLVE_TIMEOUT = 60e3;
 export function streamWatch({ anilistId, ep, type, dubLang = 'en', source = 'anikoto', server, avoidServer, fresh = false, ms = RESOLVE_TIMEOUT }) {
   const p = new URLSearchParams({ source, anilistId: String(anilistId), ep: String(ep), type });
   if (source === 'anikoto') p.set('fallback', 'animeheaven');
-  if (type === 'dub') p.set('dubLang', 'en');
+  if (type === 'dub') p.set('dubLang', dubLang);
   if (server) p.set('server', server);
   if (avoidServer) p.set('avoidServer', avoidServer);
   const key = String(p);

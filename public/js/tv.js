@@ -1495,8 +1495,8 @@ function playerMove(dir) {
   }
 
   if (onScrub) {
-    if (dir === 'left') { p.seekTo(Math.max(0, p.video.currentTime - 10)); return true; }
-    if (dir === 'right') { p.seekTo(p.video.currentTime + 10); return true; }
+    if (dir === 'left') { p.skip(-1); return true; }
+    if (dir === 'right') { p.skip(1); return true; }
     if (dir === 'down') {
       if (rowBtns.length) focusEl(rowBtns[0]);
       return true;
@@ -1556,8 +1556,8 @@ function playerMove(dir) {
   // is the only place the pad goes.
   if (inFull) {
     if ((dir === 'down' || dir === 'up') && scrub && visible(scrub)) { focusEl(scrub); return true; }
-    if (dir === 'left') { p.seekTo(Math.max(0, p.video.currentTime - 10)); return true; }
-    if (dir === 'right') { p.seekTo(p.video.currentTime + 10); return true; }
+    if (dir === 'left') { p.skip(-1); return true; }
+    if (dir === 'right') { p.skip(1); return true; }
     return true;
   }
   return false;

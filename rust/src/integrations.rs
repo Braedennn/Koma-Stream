@@ -81,7 +81,7 @@ pub(crate) fn use_integrations() {
                 Some("preview") if id.is_some() => {
                     let n = msg["episode"].as_u64().unwrap_or(0).min(3000);
                     let serial = msg["serial"].as_u64().unwrap_or_default();
-                    let audio = if msg["audio"] == "dub" { "dub" } else { "sub" };
+                    let audio = if msg["audio"] == "dub" { format!("dub&dubLang={}", context.state.peek().saved.settings.dub_language) } else { "sub".into() };
                     spawn(async move {
                         let path = format!(
                             "/api/stream/watch?anilistId={}&ep={n}&type={audio}&source=anikoto&fallback=animeheaven",

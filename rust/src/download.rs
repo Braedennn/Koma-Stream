@@ -9,6 +9,7 @@ use std::{io::Write, os::windows::ffi::OsStrExt, path::Path, time::Duration};
 #[derive(Clone, PartialEq)]
 pub struct Offer {
     pub anime_id: i64,
+    /// "sub", or "dub-" and the language.
     pub kind: String,
     pub episode: u32,
     pub episodes: Vec<u32>,
@@ -58,7 +59,7 @@ pub fn DownloadDialog() -> Element {
     let (first, all) = (offer.episode, offer.episodes.clone());
     let (rest, every) = (all.clone(), all.clone());
     let picked = PICKED();
-    let kind = if offer.kind == "dub" { "dub" } else { "sub" };
+    let kind = if offer.kind.starts_with("dub") { "dub" } else { "sub" };
     rsx! {
         dialog { class: "modal", id: "downloads", aria_labelledby: "downloads-title",
             onmounted: move |_| { document::eval("document.getElementById('downloads')?.showModal()"); },
@@ -216,7 +217,7 @@ fn start(mut context: AppContext, offer: Offer) {
 /// Where the episode was saved, or nothing when the viewer changed their mind.
 #[cfg(windows)]
 async fn save(context: AppContext, offer: &Offer, episode: u32, folder: Option<&Path>) -> Result<Option<String>, Failure> {
-    let query = format!("anilistId={}&ep={episode}&type={}", offer.anime_id, offer.kind);
+    let query = format!("anilistId={}&ep={episode}&type={}", offer.anime_id, offer.kind.replace('-', "&dubLang="));
     let info = context.api.get(&format!("/api/download/info?{query}")).await?;
     let name = info["name"].as_str().ok_or("The video has no name.")?;
     let target = match folder {

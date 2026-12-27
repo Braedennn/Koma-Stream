@@ -221,6 +221,7 @@ fn set_page(context: AppContext, mut page: Signal<u32>, data: Value, number: u32
     let entry = ReadingProgress {
         manga_id: manga_id.clone(),
         title: string_at(&data["manga"], &["title"]).unwrap_or_else(|| "Manga".into()),
+        cover: string_at(&data["manga"], &["cover"]).unwrap_or_default(),
         chapter_id,
         chapter: string_at(chapter, &["chapter"]).unwrap_or_else(|| "?".into()),
         page: number,
