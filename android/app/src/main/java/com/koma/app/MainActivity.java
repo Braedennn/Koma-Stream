@@ -93,7 +93,7 @@ public class MainActivity extends Activity {
   private final Runnable checkForUpdates = new Runnable() {
     @Override public void run() {
       if (activityGone() || updateManager == null) return;
-      updateManager.check(true);
+      pollForUpdates();
       ui.postDelayed(this, UpdateManager.CHECK_INTERVAL_MS);
     }
   };
@@ -217,7 +217,6 @@ public class MainActivity extends Activity {
       }
     });
     updateManager.setListener(state -> runOnUiThread(() -> onUpdateState(state)));
-    updateManager.check(false);
 
     // A television has no status bar and no navigation bar: the picture is
     // the page, and every row the bars take is a row the video does not get.
@@ -451,8 +450,21 @@ public class MainActivity extends Activity {
       return;
     }
     if (!state.actionable()) return;
-    if (!updateManager.shouldShowPrompt(state)) return;
+    if (!updateManager.shouldShowPrompt(state, onWatchPage())) return;
     updatePrompt.show(state);
+  }
+
+  /** An open update card is left alone; one that had to wait gets another chance. */
+  private void pollForUpdates() {
+    if (updateManager == null || updatePrompt == null || updatePrompt.isShowing()) return;
+    onUpdateState(updateManager.state());
+    updateManager.poll();
+  }
+
+  private boolean onWatchPage() {
+    String url = webView == null ? null : webView.getUrl();
+    String path = url == null ? null : Uri.parse(url).getPath();
+    return path != null && path.startsWith("/watch/");
   }
 
   private boolean activityGone() {
@@ -688,7 +700,7 @@ public class MainActivity extends Activity {
     @JavascriptInterface
     public boolean updateCheck() {
       if (updateManager == null) return false;
-      updateManager.check(true);
+      updateManager.check();
       return true;
     }
 
@@ -1023,6 +1035,15 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+      super.doUpdateVisitedHistory(view, url, isReload);
+      // An update that waited for the episode to end is offered on leaving the watch page.
+      if (updateManager != null && updatePrompt != null && !updatePrompt.isShowing()) {
+        onUpdateState(updateManager.state());
+      }
+    }
+
+    @Override
     public void onPageFinished(WebView view, String url) {
       super.onPageFinished(view, url);
       if ("file:///android_asset/splash.html".equals(url)) {
@@ -1193,7 +1214,7 @@ public class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     webView.onResume();
-    if (updateManager != null) updateManager.check(false);
+    pollForUpdates();
     ui.postDelayed(checkForUpdates, UpdateManager.CHECK_INTERVAL_MS);
   }
 

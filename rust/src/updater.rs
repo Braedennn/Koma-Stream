@@ -7,10 +7,15 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const FEED: &str = "https://api.github.com/repos/Braedennn/Koma-Stream/releases/latest";
+/// Redirects to the newest release. Unlike the API, it has no limit of 60 requests an hour.
+const LATEST_PAGE: &str = "https://github.com/Braedennn/Koma-Stream/releases/latest";
+const CHECK_EVERY: Duration = Duration::from_secs(300);
+/// How long a release that could not be fetched waits before the API is asked again.
+const RETRY_AFTER: Duration = Duration::from_secs(600);
 const SETUP: &str = "Koma-Setup.exe";
 const INSTALLED: &str = env!("CARGO_PKG_VERSION");
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -124,6 +129,15 @@ impl Installer {
         Ok(())
     }
 
+    /// "Later" was chosen for this version within the last day.
+    fn deferred(&self) -> bool {
+        let later = self.path.with_extension("later");
+        fs::read_to_string(&later).is_ok_and(|v| v == self.version.to_string())
+            && fs::metadata(later)
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t.elapsed().is_ok_and(|d| d.as_secs() < 86400))
+    }
+
     fn launch(self) -> Result<()> {
         if !self.verified() {
             return Err("Installer changed".into());
@@ -142,13 +156,35 @@ fn directory() -> Result<PathBuf> {
     )
 }
 
-async fn latest(installed: &str, dir: &Path) -> Result<(reqwest::Client, Option<Installer>)> {
-    let client = reqwest::Client::builder()
+fn client(installed: &str) -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
         .https_only(true)
         .user_agent(format!("Koma-Windows/{installed}"))
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(30))
-        .build()?;
+}
+
+fn version_in(location: &str) -> Option<Version> {
+    let tag = location.rsplit('/').next()?;
+    Version::parse(tag.strip_prefix('v').unwrap_or(tag)).ok()
+}
+
+async fn latest_version() -> Result<Version> {
+    let response = client(INSTALLED)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?
+        .head(LATEST_PAGE)
+        .send()
+        .await?;
+    let location = response.headers().get(reqwest::header::LOCATION);
+    location
+        .and_then(|l| l.to_str().ok())
+        .and_then(version_in)
+        .ok_or_else(|| format!("GitHub returned HTTP {}", response.status()).into())
+}
+
+async fn latest(installed: &str, dir: &Path) -> Result<(reqwest::Client, Option<Installer>)> {
+    let client = client(installed).build()?;
     let release: Release = client
         .get(FEED)
         .send()
@@ -198,14 +234,42 @@ impl Updates {
         };
         self.status.set(Status::Downloading);
         setup.prepare(&client).await?;
-        let later = setup.path.with_extension("later");
-        let deferred = fs::read_to_string(&later).is_ok_and(|v| v == setup.version.to_string())
-            && fs::metadata(later)
-                .and_then(|m| m.modified())
-                .is_ok_and(|t| t.elapsed().is_ok_and(|d| d.as_secs() < 86400));
+        let deferred = setup.deferred();
         self.status.set(Status::Ready(setup));
         self.prompt.set(manual || !deferred);
         Ok(())
+    }
+
+    /// The regular check: silent unless there is a release this app does not have yet.
+    async fn new_release_out(mut self, asked: &mut Option<(Version, Instant)>) -> Result<bool> {
+        let version = match latest_version().await {
+            Ok(version) => version,
+            // One missed check is only worth showing when there is nothing better to show.
+            Err(error) if matches!(*self.status.peek(), Status::Checking) => return Err(error),
+            Err(_) => return Ok(false),
+        };
+        if version <= Version::parse(INSTALLED)? {
+            if !matches!(*self.status.peek(), Status::Current) {
+                self.status.set(Status::Current);
+                let _ = fs::remove_file(directory()?.join(SETUP));
+            }
+            return Ok(false);
+        }
+        let ready = match &*self.status.peek() {
+            Status::Ready(setup) if setup.version == version => Some(setup.deferred()),
+            _ => None,
+        };
+        if let Some(deferred) = ready {
+            if !deferred {
+                self.prompt.set(true);
+            }
+            return Ok(false);
+        }
+        if asked.as_ref().is_some_and(|(v, at)| *v == version && at.elapsed() < RETRY_AFTER) {
+            return Ok(false);
+        }
+        *asked = Some((version, Instant::now()));
+        Ok(true)
     }
 }
 
@@ -218,10 +282,16 @@ pub fn use_updates() {
     use_resource(move || {
         let mut manual = (updates.manual)() > 0;
         async move {
+            let mut asked = None;
             loop {
                 if !*updates.prompt.peek() && !matches!(*updates.status.peek(), Status::Installing)
                 {
-                    if let Err(error) = updates.check(manual).await {
+                    let due = if manual { Ok(true) } else { updates.new_release_out(&mut asked).await };
+                    let result = match due {
+                        Ok(true) => updates.check(manual).await,
+                        other => other.map(|_| ()),
+                    };
+                    if let Err(error) = result {
                         eprintln!("Koma update: {error}");
                         let download = matches!(*updates.status.peek(), Status::Downloading);
                         updates.status.set(Status::Failed(if download {
@@ -232,7 +302,7 @@ pub fn use_updates() {
                     }
                 }
                 manual = false;
-                tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+                tokio::time::sleep(CHECK_EVERY).await;
             }
         }
     });
@@ -269,6 +339,14 @@ mod tests {
         let mut r = release();
         r.assets[0].browser_download_url = "https://example.org/Koma-Setup.exe".into();
         assert!(select(r).is_err());
+    }
+
+    #[test]
+    fn reads_the_version_from_the_latest_release_link() {
+        let base = "https://github.com/Braedennn/Koma-Stream/releases";
+        assert_eq!(version_in(&format!("{base}/tag/v1.14.0")), Some(Version::new(1, 14, 0)));
+        // Where GitHub sends you when there is no release at all.
+        assert_eq!(version_in(base), None);
     }
 
     #[test]
@@ -309,6 +387,7 @@ mod tests {
             .block_on(async {
                 let (client, setup) = latest("1.10.2", dir.path()).await?;
                 let setup = setup.ok_or("Missing update")?;
+                assert_eq!(latest_version().await?, setup.version);
                 setup.prepare(&client).await?;
                 assert!(setup.verified());
                 println!("Verified Koma {} ({} bytes)", setup.version, setup.size);

@@ -28,7 +28,13 @@ final class UpdateManager {
   static final String DEFAULT_RELEASE_API =
       "https://api.github.com/repos/Braedennn/Koma-Stream/releases/latest";
 
-  static final long CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L;
+  /** Redirects to the newest release. Unlike the API, it has no limit of 60 requests an hour. */
+  private static final String LATEST_PAGE =
+      "https://github.com/Braedennn/Koma-Stream/releases/latest";
+
+  static final long CHECK_INTERVAL_MS = 5 * 60 * 1000L;
+  /** How long a release that could not be fetched waits before the API is asked again. */
+  private static final long RETRY_MS = 10 * 60 * 1000L;
   private static final long DEFER_MS = 24 * 60 * 60 * 1000L;
   private static final int CONNECT_TIMEOUT_MS = 15000;
   private static final int READ_TIMEOUT_MS = 60000;
@@ -96,6 +102,8 @@ final class UpdateManager {
   private boolean running;
   private boolean forcePrompt;
   private boolean closed;
+  private String askedVersion = ""; // worker thread only
+  private long askedAt;             // worker thread only
   private volatile HttpURLConnection activeConnection;
 
   UpdateManager(Context context, String releaseApiOverride) {
@@ -125,41 +133,96 @@ final class UpdateManager {
     return UpdateVersion.canonical(BuildConfig.VERSION_NAME);
   }
 
-  void check(boolean force) {
-    synchronized (this) {
-      if (closed || running) return;
-      long now = System.currentTimeMillis();
-      if (!force && now - preferences.getLong("lastCheck", 0L) < CHECK_INTERVAL_MS) return;
-      running = true;
+  /** Checks now and reports every step. */
+  void check() {
+    run(this::fetchUpdate);
+  }
+
+  /** The regular check: silent unless there is a release this app does not have yet. */
+  void poll() {
+    run(() -> {
+      if (releaseApi.equals(DEFAULT_RELEASE_API) && !newReleaseOut()) return;
+      fetchUpdate();
+    });
+  }
+
+  private boolean newReleaseOut() {
+    State current = state;
+    String latest;
+    try {
+      latest = latestVersion();
+    } catch (Exception e) {
+      if (current.kind == Kind.IDLE) {
+        MainActivity.traceThrowable(context, "update check failed", e);
+        publish(new State(Kind.CHECK_FAILED, "", "", checkMessage(e), 0, 0, null));
+      }
+      return false;
     }
+    if (!UpdateVersion.isNewer(latest, installedVersion())) {
+      if (current.kind != Kind.UP_TO_DATE) {
+        evictStaleCache(null);
+        publish(new State(Kind.UP_TO_DATE, latest, "", "", 0, 0, null));
+      }
+      return false;
+    }
+    if (current.kind == Kind.READY && UpdateVersion.compare(latest, current.version) == 0) return false;
+    long now = android.os.SystemClock.elapsedRealtime();
+    if (latest.equals(askedVersion) && now - askedAt < RETRY_MS) return false;
+    askedVersion = latest;
+    askedAt = now;
+    return true;
+  }
+
+  private String latestVersion() throws Exception {
+    HttpURLConnection connection = open(LATEST_PAGE);
+    try {
+      connection.setRequestMethod("HEAD");
+      connection.setInstanceFollowRedirects(false);
+      int status = connection.getResponseCode();
+      String target = connection.getHeaderField("Location");
+      String version = target == null ? "" : target.substring(target.lastIndexOf('/') + 1);
+      if (UpdateVersion.parse(version) == null) {
+        throw new IllegalStateException("GitHub returned HTTP " + status + ".");
+      }
+      return version;
+    } finally {
+      closeConnection(connection);
+    }
+  }
+
+  private void fetchUpdate() {
     State previous = state;
     publish(new State(Kind.CHECKING, previous.version, previous.notes, "", 0, 0, null));
+    ReleasePlan plan;
+    try {
+      plan = checkRelease();
+    } catch (Exception e) {
+      MainActivity.traceThrowable(context, "update check failed", e);
+      State current = state;
+      publish(new State(Kind.CHECK_FAILED, current.version, current.notes,
+          checkMessage(e), 0, 0, null));
+      return;
+    }
+    if (plan == null) return;
+
+    try {
+      prepareAndDownload(plan);
+    } catch (Exception e) {
+      MainActivity.traceThrowable(context, "update download failed", e);
+      publish(new State(Kind.FAILED, plan.version, plan.notes,
+          downloadMessage(e), 0, 0, null));
+    }
+  }
+
+  private void run(Runnable job) {
+    synchronized (this) {
+      if (closed || running) return;
+      running = true;
+    }
     try {
       worker.execute(() -> {
         try {
-          ReleasePlan plan;
-          try {
-            plan = checkRelease();
-          } catch (Exception e) {
-            MainActivity.traceThrowable(context, "update check failed", e);
-            State current = state;
-            publish(new State(Kind.CHECK_FAILED, current.version, current.notes,
-                checkMessage(e), 0, 0, null));
-            return;
-          }
-
-          // The release metadata was checked successfully. A later download
-          // failure must not make the app ask GitHub again on every launch.
-          preferences.edit().putLong("lastCheck", System.currentTimeMillis()).apply();
-          if (plan == null) return;
-
-          try {
-            prepareAndDownload(plan);
-          } catch (Exception e) {
-            MainActivity.traceThrowable(context, "update download failed", e);
-            publish(new State(Kind.FAILED, plan.version, plan.notes,
-                downloadMessage(e), 0, 0, null));
-          }
+          job.run();
         } finally {
           synchronized (UpdateManager.this) {
             running = false;
@@ -183,7 +246,7 @@ final class UpdateManager {
     if (current.kind == Kind.READY || current.kind == Kind.DOWNLOADING) {
       publish(current);
     } else {
-      check(true);
+      check();
     }
   }
 
@@ -204,19 +267,21 @@ final class UpdateManager {
     synchronized (this) {
       if (closed) return;
       forcePrompt = true;
-      preferences.edit().remove("lastCheck").apply();
     }
-    check(true);
+    check();
   }
 
-  /** True when a ready update should open its confirmation screen automatically. */
-  boolean shouldShowPrompt(State next) {
+  /**
+   * True when a ready update should open its confirmation screen. It waits while something
+   * is being watched, unless the viewer asked for it.
+   */
+  boolean shouldShowPrompt(State next, boolean watching) {
     synchronized (this) {
       if (forcePrompt) {
         forcePrompt = false;
         return true;
       }
-      if (next.kind != Kind.READY) return false;
+      if (watching || next.kind != Kind.READY) return false;
       String version = next.version;
       String deferred = preferences.getString("deferredVersion", "");
       long deferredAt = preferences.getLong("deferredAt", 0L);
