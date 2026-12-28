@@ -9,7 +9,7 @@ import { captionStyle, ccLangPref, getPref, pictureMode, setPref, skipSeconds } 
 import { getAudioPref, getDubLanguage, setAudioPref, setDubLanguage } from './streaming.js';
 import { previewsOn, setPreviewsOn } from './preview.js';
 import { motionAllowed, motionOn, setMotion } from './motion.js';
-import { account, activeProviderLabel, signOut } from './account.js';
+import { account, activeProviderLabel, nextAccount, signOut, switchAccount } from './account.js';
 import { PROFILE_CONTENT_KEYS, currentProfile, profileBaseKey, profileKey, profilesEnabled } from './profiles.js';
 
 /* The preferences the panel shows, and what they mean. */
@@ -122,7 +122,7 @@ function paint() {
   const accountStatus = $('[data-settings-account-status]', dlg);
   if (accountStatus) accountStatus.textContent = user ? `${activeProviderLabel()} · ${user.name}` : 'Not connected';
   const connect = $('[data-account-connect]', dlg);
-  if (connect) connect.textContent = user ? 'Switch account' : 'Connect account';
+  if (connect) connect.textContent = user ? nextAccount().label : 'Connect account';
   const accountOut = $('[data-account-sign-out]', dlg);
   if (accountOut) accountOut.hidden = !user;
   // the app-only group is pointless in a plain browser
@@ -190,6 +190,11 @@ export function initSettings({ onTheme, onAudio } = {}) {
       return;
     }
     if (e.target.closest('[data-account-connect]')) {
+      if (account() && switchAccount(nextAccount().provider)) {
+        paint();
+        toast(`Now using ${activeProviderLabel()} as ${account().name}`);
+        return;
+      }
       dlg.close();
       dispatchEvent(new CustomEvent('koma:account-chooser'));
       return;
@@ -198,7 +203,7 @@ export function initSettings({ onTheme, onAudio } = {}) {
       const label = activeProviderLabel();
       signOut();
       paint();
-      toast(`Signed out of ${label || 'the account'}. Your list stays in Koma.`);
+      toast(`Signed out of ${label || 'the account'}. ${account() ? `Now using ${activeProviderLabel()}.` : 'Your list stays in Koma.'}`);
       return;
     }
     const audio = e.target.closest('[data-set-audio]');

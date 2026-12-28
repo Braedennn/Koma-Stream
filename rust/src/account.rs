@@ -286,9 +286,12 @@ pub(crate) mod vault {
             Ok(data)
         }
     }
-    pub(super) fn save(session: &Session) -> Result<(), String> {
+    pub(super) fn save(sessions: &[Session]) -> Result<(), String> {
+        if sessions.is_empty() {
+            return clear();
+        }
         let bytes = protect(
-            &mut serde_json::to_vec(session).map_err(|_| "Invalid account data.")?,
+            &mut serde_json::to_vec(sessions).map_err(|_| "Invalid account data.")?,
             true,
         )?;
         let file = path();
@@ -298,15 +301,13 @@ pub(crate) mod vault {
             .and_then(|_| fs::rename(tmp, file))
             .map_err(|_| "Windows could not save this sign-in.".into())
     }
-    pub(super) fn load() -> Result<Option<Session>, String> {
+    pub(super) fn load() -> Result<Vec<Session>, String> {
         let mut bytes = match fs::read(path()) {
             Ok(v) => v,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(_) => return Err("Could not read the saved account.".into()),
         };
-        serde_json::from_slice(&protect(&mut bytes, false)?)
-            .map(Some)
-            .map_err(|_| "Please reconnect your account.".into())
+        super::parse(&protect(&mut bytes, false)?)
     }
     pub(super) fn clear() -> Result<(), String> {
         match fs::remove_file(path()) {
@@ -329,15 +330,28 @@ pub(crate) mod vault {
 #[cfg(not(windows))]
 mod vault {
     use super::Session;
-    pub(super) fn save(_: &Session) -> Result<(), String> {
+    pub(super) fn save(_: &[Session]) -> Result<(), String> {
         Ok(())
     }
-    pub(super) fn load() -> Result<Option<Session>, String> {
-        Ok(None)
+    pub(super) fn load() -> Result<Vec<Session>, String> {
+        Ok(Vec::new())
     }
     pub(super) fn clear() -> Result<(), String> {
         Ok(())
     }
+}
+
+// Koma 1.14.1 and older saved a single session instead of a list.
+fn parse(bytes: &[u8]) -> Result<Vec<Session>, String> {
+    serde_json::from_slice(bytes)
+        .or_else(|_| serde_json::from_slice(bytes).map(|session| vec![session]))
+        .map_err(|_| "Please reconnect your account.".into())
+}
+
+// One sign-in per provider. The first is the one in use.
+fn put_first(sessions: &mut Vec<Session>, session: Session) {
+    sessions.retain(|saved| saved.provider != session.provider);
+    sessions.insert(0, session);
 }
 
 type List = BTreeMap<i64, LibraryEntry>;
@@ -439,14 +453,14 @@ impl Session {
 #[derive(Clone, Copy)]
 pub(crate) struct Account {
     pub(crate) library: Memo<PersistentState>,
-    session: Signal<Option<Session>>,
+    sessions: Signal<Vec<Session>>,
     remote: Signal<List>,
     status: Signal<String>,
     revision: Signal<u64>,
 }
 
 pub(crate) fn init(state: Signal<crate::app::AppState>) {
-    let session = use_signal(|| None);
+    let sessions = use_signal(Vec::new);
     let remote = use_signal(List::new);
     let status = use_signal(String::new);
     let revision = use_signal(|| 0);
@@ -454,7 +468,7 @@ pub(crate) fn init(state: Signal<crate::app::AppState>) {
     let library = use_memo(move || merge(&state.read().saved, &remote.read()));
     let account = use_context_provider(|| Account {
         library,
-        session,
+        sessions,
         remote,
         status,
         revision,
@@ -466,40 +480,54 @@ impl Account {
     pub(crate) fn reload_profile(mut self) {
         self.revision += 1;
         self.remote.set(List::new());
-        self.session.set(None);
+        self.sessions.set(Vec::new());
         self.status.set(String::new());
         match vault::load() {
-            Ok(Some(user)) => {self.session.set(Some(user));self.sync();},
+            Ok(saved) => {self.sessions.set(saved);self.sync();},
             Err(error) => self.status.set(error),
-            Ok(None) => (),
         }
     }
     pub(crate) fn name(&self) -> String {
-        self.session.read().as_ref().map(|s|s.name.clone()).unwrap_or_default()
+        self.sessions.read().first().map(|s|s.name.clone()).unwrap_or_default()
     }
     fn install(mut self, session: Session) -> Result<(), String> {
-        vault::save(&session)?;
-        self.session.set(Some(session));
+        let mut sessions = self.sessions.peek().clone();
+        put_first(&mut sessions, session);
+        vault::save(&sessions)?;
+        self.sessions.set(sessions);
         self.remote.set(List::new());
         self.sync();
         Ok(())
     }
+    // Moves to a sign-in that is already saved, without opening the browser.
+    fn switch(self, provider: Provider, mut context: AppContext) {
+        let saved = self.sessions.peek().iter().find(|s| s.provider == provider).cloned();
+        let Some(session) = saved else { return };
+        let notice = format!("Now using {} as {}", provider.label(), session.name);
+        context.state.write().notice = Some(self.install(session).err().unwrap_or(notice));
+    }
 
+    // Signs out of the account in use. The other one stays, and takes over.
     fn logout(mut self, mut context: AppContext) {
-        if let Err(error) = vault::clear() {
+        let rest = self.sessions.peek().iter().skip(1).cloned().collect::<Vec<_>>();
+        if let Err(error) = vault::save(&rest) {
             self.status.set(error.clone());
             context.state.write().notice = Some(error);
             return;
         }
         self.revision += 1;
-        self.session.set(None);
         self.remote.set(List::new());
         self.status.set("Signed out".into());
-        context.state.write().notice = Some("Signed out. Your local library is unchanged.".into());
+        context.state.write().notice = Some(match rest.first() {
+            Some(next) => format!("Signed out. Now using {}.", next.provider.label()),
+            None => "Signed out. Your local library is unchanged.".into(),
+        });
+        self.sessions.set(rest);
+        self.sync();
     }
 
     fn sync(mut self) {
-        let Some(mut session) = self.session.peek().clone() else {
+        let Some(mut session) = self.sessions.peek().first().cloned() else {
             return;
         };
         self.revision += 1;
@@ -516,12 +544,19 @@ impl Account {
                         json!({"refreshToken":session.refresh}),
                     )
                     .await?;
+                    let old = session.access.clone();
                     session.set_tokens(&tokens)?;
+                    // The old token no longer works, so the new one is kept even
+                    // when the viewer moved to the other account meanwhile.
+                    let mut sessions = self.sessions.peek().clone();
+                    if let Some(saved) = sessions.iter_mut().find(|s| s.access == old) {
+                        *saved = session.clone();
+                        vault::save(&sessions)?;
+                        self.sessions.set(sessions);
+                    }
                     if *self.revision.peek() != revision {
                         return Ok(());
                     }
-                    vault::save(&session)?;
-                    self.session.set(Some(session.clone()));
                 }
                 let list = session.list().await?;
                 if *self.revision.peek() == revision {
@@ -589,6 +624,24 @@ mod tests {
     }
 
     #[test]
+    fn both_accounts_are_kept_and_old_saves_still_load() {
+        let session = |provider, name: &str| Session {
+            provider, id: 1, name: name.into(), avatar: String::new(),
+            access: name.into(), refresh: String::new(), expires: 0,
+        };
+        let names = |list: &[Session]| list.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+        let old = serde_json::to_vec(&session(Provider::AniList, "a")).unwrap();
+        let mut saved = parse(&old).unwrap();
+        assert_eq!(names(&saved), ["a"]);
+        put_first(&mut saved, session(Provider::MyAnimeList, "m"));
+        assert_eq!(names(&saved), ["m", "a"]);
+        put_first(&mut saved, session(Provider::AniList, "b"));
+        assert_eq!(names(&saved), ["b", "m"]);
+        assert_eq!(names(&parse(&serde_json::to_vec(&saved).unwrap()).unwrap()), ["b", "m"]);
+        assert!(parse(b"nonsense").is_err());
+    }
+
+    #[test]
     fn remote_progress_is_visible_only_while_connected() {
         let mut local = PersistentState::default();
         local.watched.insert(1, [5].into_iter().collect());
@@ -614,10 +667,11 @@ pub(crate) fn AccountButton() -> Element {
     let mut context = use_context::<AppContext>();
     let account = use_context::<Account>();
     let mut open = use_signal(|| false);
-    let viewer = account.session.read();
+    let sessions = account.sessions.read();
+    let viewer = sessions.first();
     rsx! {
         div { class:"acct",id:"acct",
-            if let Some(user)=viewer.as_ref(){
+            if let Some(user)=viewer{
                 button {class:"acct-btn",r#type:"button",aria_haspopup:"menu",aria_expanded:open(),title:"{user.name}",aria_label:"{user.name}",
                     onclick:move |_|open.toggle(),
                     if user.avatar.is_empty(){span {"{user.name.chars().next().unwrap_or('?')}"}}
@@ -644,7 +698,13 @@ pub(crate) fn AccountButton() -> Element {
                         p {"Signed in to {user.provider.label()} as" b {"{user.name}"}}
                         p {class:"sync-pending",role:"status","{account.status}"}
                         button {role:"menuitem",onclick:move |_|{account.sync();open.set(false);},Icon{name:"reload"} "Refresh list"}
-                        button {role:"menuitem",onclick:move |_|{context.state.write().account_open=true;open.set(false);},Icon{name:"users"} "Switch account"}
+                        if let Some(other)=sessions.get(1).map(|s|s.provider){
+                            button {role:"menuitem",onclick:move |_|{account.switch(other,context);open.set(false);},Icon{name:"users"} "Switch to {other.label()}"}
+                        } else {
+                            button {role:"menuitem",onclick:move |_|{context.state.write().account_open=true;open.set(false);},Icon{name:"users"}
+                                if user.provider==Provider::AniList {"Add MyAnimeList"} else {"Add AniList"}
+                            }
+                        }
                         button {role:"menuitem",onclick:move |_|{account.logout(context);open.set(false);},Icon{name:"x"} "Sign out"}
                     }
                 }
@@ -659,15 +719,24 @@ pub(crate) fn AccountButton() -> Element {
 pub(crate) fn AccountSettings() -> Element {
     let mut context = use_context::<AppContext>();
     let account = use_context::<Account>();
-    let viewer = account.session.read();
+    let sessions = account.sessions.read();
+    let viewer = sessions.first();
     rsx! {
         div {class:"settings-account-line",
             span {"data-settings-account-status":true,
-                if let Some(user)=viewer.as_ref(){"{user.provider.label()} · {user.name}"}else{"Not connected"}
+                if let Some(user)=viewer{"{user.provider.label()} · {user.name}"}else{"Not connected"}
             }
             span {class:"settings-account-actions",
-                button {class:"btn btn-ghost btn-sm",r#type:"button",onclick:move |_|{context.close_settings();context.state.write().account_open=true;},
-                    if viewer.is_some(){"Switch account"}else{"Connect account"}
+                if let Some(other)=sessions.get(1).map(|s|s.provider){
+                    button {class:"btn btn-ghost btn-sm",r#type:"button",onclick:move |_|account.switch(other,context),"Switch to {other.label()}"}
+                } else {
+                    button {class:"btn btn-ghost btn-sm",r#type:"button",onclick:move |_|{context.close_settings();context.state.write().account_open=true;},
+                        match viewer.map(|user|user.provider){
+                            Some(Provider::AniList)=>"Add MyAnimeList",
+                            Some(Provider::MyAnimeList)=>"Add AniList",
+                            None=>"Connect account",
+                        }
+                    }
                 }
                 if viewer.is_some(){button {class:"btn btn-ghost btn-sm",r#type:"button",onclick:move |_|account.logout(context),"Sign out"}}
                 else if !account.status.read().is_empty() && account.status.read().as_str() != "Signed out" {
@@ -704,6 +773,11 @@ pub(crate) fn AccountDialog() -> Element {
                         for (provider,mark,class) in [(Provider::AniList,"AL","provider-anilist"),(Provider::MyAnimeList,"MAL","provider-mal")]{
                             button {class:"provider-choice",r#type:"button",onclick:move |_|{
                                 if *busy.peek(){return}
+                                if account.sessions.peek().iter().skip(1).any(|s|s.provider==provider){
+                                    context.state.write().account_open=false;
+                                    account.switch(provider,context);
+                                    return;
+                                }
                                 busy.set(true);
                                 message.set("Opening your browser…".into());
                                 spawn(async move{
@@ -718,7 +792,13 @@ pub(crate) fn AccountDialog() -> Element {
                                 });
                             },
                             span {class:"provider-mark {class}",aria_hidden:"true","{mark}"}
-                            span {b {"{provider.label()}"} small {"Load your anime list and watch progress"}}
+                            span {b {"{provider.label()}"} small {
+                                match account.sessions.read().iter().position(|s|s.provider==provider){
+                                    Some(0)=>format!("Using {} · select to sign in as someone else",account.sessions.read()[0].name),
+                                    Some(n)=>format!("Signed in as {} · select to switch",account.sessions.read()[n].name),
+                                    None=>"Load your anime list and watch progress".into(),
+                                }
+                            }}
                             }
                         }
                     }

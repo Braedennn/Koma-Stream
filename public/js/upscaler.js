@@ -67,10 +67,6 @@
       v.addEventListener('seeked', () => this.draw(), opts);
       v.addEventListener('play', () => { this.resetMeter(); this.schedule(); }, opts);
       v.addEventListener('pause', () => this.draw(), opts);
-      v.textTracks.addEventListener('change', () => this.subtitles(), opts);
-      const watchCues = track => track.addEventListener('cuechange', () => this.subtitles(), opts);
-      for (const track of v.textTracks) watchCues(track);
-      v.textTracks.addEventListener('addtrack', event => watchCues(event.track), opts);
       this.observer = new ResizeObserver(() => this.layout());
       this.observer.observe(v);
       this.observer.observe(this.root);
@@ -97,8 +93,6 @@
       this.renderer = null;
       this.layer?.remove();
       this.layer = null;
-      this.active = null;
-      this.cues = null;
       this.lastTime = -1;
     }
 
@@ -143,8 +137,7 @@
         this.layer.className = 'kp-upscale';
         this.layer.hidden = true;
         this.layer.setAttribute('aria-hidden', 'true');
-        this.cues = document.createElement('div');
-        this.layer.append(canvas, this.cues);
+        this.layer.append(canvas);
         this.root.append(this.layer);
         this.resetMeter();
         this.layout();
@@ -169,35 +162,8 @@
         left: (v.offsetLeft + (v.offsetWidth - w) / 2) + 'px',
         top: (v.offsetTop + (v.offsetHeight - h) / 2) + 'px',
       });
-      const crop = Math.max(0, this.layer.offsetTop + h - this.root.clientHeight);
-      this.cues.style.bottom = crop + 'px';
       this.renderer.setDisplaySize(w * devicePixelRatio, h * devicePixelRatio);
       if (v.paused) this.draw();
-    }
-
-    // Native cues are composited into the video below the canvas. Mirror only
-    // showing tracks, using the browser's sanitized WebVTT fragments.
-    subtitles() {
-      if (!this.cues) return;
-      const active = [];
-      for (const track of this.video.textTracks) {
-        if (track.mode === 'showing') active.push(...(track.activeCues || []));
-      }
-      if (this.active?.length === active.length && active.every((cue, i) => cue === this.active[i])) return;
-      this.active = active;
-      this.cues.replaceChildren();
-      for (const cue of active) {
-        const line = document.createElement('div');
-        const span = document.createElement('span');
-        span.append(cue.getCueAsHTML?.() ?? cue.text ?? '');
-        line.append(span);
-        if (!cue.snapToLines && Number.isFinite(cue.line) && !cue._komaMoved) {
-          line.style.top = cue.line + '%';
-        } else if (cue._komaMoved && cue.line === 7) {
-          line.style.top = '7%';
-        }
-        this.cues.append(line);
-      }
     }
 
     schedule() {
@@ -216,7 +182,6 @@
       const v = this.video;
       if (!this.renderer || v.readyState < 2 || v.seeking || document.hidden) return;
       try {
-        this.subtitles();
         // A pending fence means the previous frame is still on the GPU.
         const busy = this.renderer.busy();
         if (!busy) {

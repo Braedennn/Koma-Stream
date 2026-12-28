@@ -54,6 +54,7 @@ const providers = {
   myanimelist: {
     clientId: value('myanimelist', 'clientId'),
     clientSecret: value('myanimelist', 'clientSecret'),
+    exchangeUrl: value('myanimelist', 'exchangeUrl'),
     redirectUri: REDIRECTS.myanimelist,
   },
 };
@@ -69,7 +70,7 @@ export function publicConfig() {
     },
     myanimelist: {
       clientId: providers.myanimelist.clientId,
-      configured: !!providers.myanimelist.clientId,
+      configured: !!(providers.myanimelist.clientId && (providers.myanimelist.exchangeUrl || providers.myanimelist.clientSecret)),
       flow: 'code',
       redirectUri: providers.myanimelist.redirectUri,
     },
@@ -172,7 +173,7 @@ async function postForm(url, fields, headers = {}) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.error) {
     const detail = data.error_description || data.message || data.error || `HTTP ${response.status}`;
-    throw new AuthError(`The sign-in service refused the request: ${detail}.`, 502);
+    throw new AuthError(`The sign-in service refused the request: ${String(detail).replace(/\.$/, '')}.`, [400, 401].includes(response.status) ? 401 : 502);
   }
   return data;
 }
@@ -184,6 +185,28 @@ function requireProvider(name) {
   return provider;
 }
 
+// Released builds hold no secret: Koma's exchange service adds it. A checkout
+// with its own secret talks to the provider directly.
+function tokenEndpoint(provider, label, direct) {
+  if (provider.exchangeUrl) {
+    const url = URL.canParse(provider.exchangeUrl) ? new URL(provider.exchangeUrl) : null;
+    if (!url || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+      throw new AuthError(`The ${label} exchange address is invalid.`, 503);
+    }
+    return url.href;
+  }
+  if (!provider.clientSecret) {
+    throw new AuthError(`${label} sign-in is unavailable in this build. Please update Koma.`, 503);
+  }
+  return direct;
+}
+
+const malToken = (provider, fields) => postForm(
+  tokenEndpoint(provider, 'MyAnimeList', 'https://myanimelist.net/v1/oauth2/token'),
+  { client_id: provider.clientId, ...fields },
+  provider.exchangeUrl ? {} : { Authorization: `Basic ${Buffer.from(`${provider.clientId}:${provider.clientSecret}`).toString('base64')}` },
+);
+
 export async function exchangeAniList(body) {
   const provider = requireProvider('anilist');
   const code = String(body?.code || '').trim();
@@ -191,17 +214,7 @@ export async function exchangeAniList(body) {
   if (String(body?.redirectUri || '') !== provider.redirectUri) {
     throw new AuthError('The AniList redirect URI did not match.', 400);
   }
-  let endpoint = 'https://anilist.co/api/v2/oauth/token';
-  if (provider.exchangeUrl) {
-    const url = URL.canParse(provider.exchangeUrl) ? new URL(provider.exchangeUrl) : null;
-    if (!url || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
-      throw new AuthError('The AniList exchange address is invalid.', 503);
-    }
-    endpoint = url.href;
-  } else if (!provider.clientSecret) {
-    throw new AuthError('AniList sign-in is unavailable in this build. Please update Koma.', 503);
-  }
-  const data = await postForm(endpoint, {
+  const data = await postForm(tokenEndpoint(provider, 'AniList', 'https://anilist.co/api/v2/oauth/token'), {
     grant_type: 'authorization_code',
     client_id: provider.clientId,
     ...(provider.exchangeUrl ? {} : { client_secret: provider.clientSecret }),
@@ -227,14 +240,12 @@ export async function exchangeMyAnimeList(body) {
   if (String(body?.redirectUri || '') !== provider.redirectUri) {
     throw new AuthError('The MyAnimeList redirect URI did not match.', 400);
   }
-  const basic = Buffer.from(`${provider.clientId}:${provider.clientSecret}`).toString('base64');
-  const data = await postForm('https://myanimelist.net/v1/oauth2/token', {
+  const data = await malToken(provider, {
     grant_type: 'authorization_code',
-    client_id: provider.clientId,
     redirect_uri: provider.redirectUri,
     code,
     code_verifier: verifier,
-  }, provider.clientSecret ? { Authorization: `Basic ${basic}` } : {});
+  });
   if (!data.access_token) throw new AuthError('MyAnimeList did not return an access token.', 502);
   return {
     accessToken: data.access_token,
@@ -247,12 +258,10 @@ export async function refreshMyAnimeList(body) {
   const provider = requireProvider('myanimelist');
   const refreshToken = String(body?.refreshToken || '').trim();
   if (!refreshToken) throw new AuthError('The MyAnimeList refresh token is missing.', 400);
-  const basic = Buffer.from(`${provider.clientId}:${provider.clientSecret}`).toString('base64');
-  const data = await postForm('https://myanimelist.net/v1/oauth2/token', {
-    client_id: provider.clientId,
+  const data = await malToken(provider, {
     grant_type: 'refresh_token',
     refresh_token: refreshToken,
-  }, provider.clientSecret ? { Authorization: `Basic ${basic}` } : {});
+  });
   if (!data.access_token) throw new AuthError('MyAnimeList did not return a new access token.', 502);
   return {
     accessToken: data.access_token,

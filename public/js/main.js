@@ -90,7 +90,7 @@ const tv = isTv();
 if (tv) initTv();
 import { initScrollbar } from './scrollbar.js';
 import { initPreviews, previewsOn } from './preview.js';
-import { account, activeProvider, activeProviderLabel, cancelPairing, finishLogin, initAutoSync, pollPairing, profileUrl, signOut, startLogin, startPairing, syncNow, syncPending } from './account.js';
+import { account, activeProviderLabel, cancelPairing, finishLogin, initAutoSync, nextAccount, pollPairing, profileUrl, savedAccounts, signOut, switchAccount, startLogin, startPairing, syncNow, syncPending } from './account.js';
 import { initRoomUI, joinSession, leaveSession, room, roomUrl, waitForState } from './room.js';
 import { initLinks } from './links.js';
 
@@ -248,7 +248,13 @@ function resetAccountChooser() {
   dlg.querySelector('.provider-choices').hidden = false;
   dlg.querySelector('.account-intro')?.removeAttribute('hidden');
   dlg.querySelector('.account-default-actions')?.removeAttribute('hidden');
-  for (const item of dlg.querySelectorAll('[data-provider]')) item.disabled = false;
+  const saved = savedAccounts();
+  for (const item of dlg.querySelectorAll('[data-provider]')) {
+    item.disabled = false;
+    const known = saved.find(entry => entry.provider === item.dataset.provider);
+    item.querySelector('small').textContent = !known ? 'Sync your anime list and progress'
+      : known.active ? `Using ${known.user.name} · select to sign in as someone else` : `Signed in as ${known.user.name} · select to switch`;
+  }
   resetPairingSigningIn();
   const panel = $('#account-pairing');
   if (panel) panel.hidden = true;
@@ -419,6 +425,10 @@ $('#account-setup').addEventListener('click', async e => {
   }
   const button = e.target.closest('[data-provider]');
   if (!button) return;
+  if (!savedAccounts().find(item => item.provider === button.dataset.provider)?.active && useAccount(button.dataset.provider)) {
+    dlg.close('done');
+    return;
+  }
   const error = $('#auth-err');
   error.hidden = true;
   for (const item of dlg.querySelectorAll('[data-provider]')) item.disabled = true;
@@ -437,9 +447,16 @@ $('#account-setup').addEventListener('close', () => {
 });
 addEventListener('koma:account-chooser', showAccountChooser);
 
+function useAccount(name) {
+  if (!switchAccount(name)) return false;
+  toast(`Now using ${activeProviderLabel()} as ${account().name}`);
+  return true;
+}
+
 function paintAccount() {
   const user = account();
   const label = activeProviderLabel();
+  const next = nextAccount();
   const box = $('#acct');
   box.innerHTML = user
     ? `<button class="acct-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="${esc(user.name)}">
@@ -449,7 +466,7 @@ function paintAccount() {
          <p class="sync-pending" hidden></p>
          <button type="button" role="menuitem" data-acct="sync">${icon('reload')}Sync now</button>
          <a role="menuitem" href="${esc(profileUrl(user))}" target="_blank" rel="noopener">${icon('external')}My ${esc(label)}</a>
-         <button type="button" role="menuitem" data-acct="switch">${icon('users')}Switch account</button>
+         <button type="button" role="menuitem" data-acct="${next.provider ? 'use' : 'add'}" data-use="${next.provider}">${icon('users')}${esc(next.label)}</button>
          <button type="button" role="menuitem" data-acct="out">${icon('x')}Sign out</button>
        </div>`
     : `<button class="btn btn-ghost btn-sm acct-in" type="button" data-acct="in">Sign in</button>`;
@@ -458,13 +475,15 @@ $('#acct').addEventListener('click', async e => {
   const btn = e.target.closest('.acct-btn');
   const menu = $('.acct-menu');
   if (btn) { menu.hidden = !menu.hidden; btn.setAttribute('aria-expanded', !menu.hidden); return; }
-  const act = e.target.closest('[data-acct]')?.dataset.acct;
+  const item = e.target.closest('[data-acct]');
+  const act = item?.dataset.acct;
   if (menu) menu.hidden = true;
-  if (act === 'in' || act === 'switch') showAccountChooser();
+  if (act === 'in' || act === 'add') showAccountChooser();
+  else if (act === 'use') useAccount(item.dataset.use);
   else if (act === 'out') {
     const label = activeProviderLabel();
     signOut();
-    toast(`Signed out of ${label || 'the account'}. Your list stays in Koma.`);
+    toast(`Signed out of ${label || 'the account'}. ${account() ? `Now using ${activeProviderLabel()}.` : 'Your list stays in Koma.'}`);
   }
   else if (act === 'sync') {
     toast(`Syncing with ${activeProviderLabel()}…`);

@@ -46,12 +46,37 @@ export const account = () => provider()?.account() || null;
 export const profileUrl = user => provider()?.profileUrl(user) || '';
 export const syncPending = () => provider()?.syncPending() || 0;
 
+/** Every saved sign-in, including one that is not in use right now. */
+export const savedAccounts = () => Object.values(PROVIDERS)
+  .map(item => ({ provider: item.provider, label: item.providerLabel, user: item.account(), active: item.provider === activeName }))
+  .filter(item => item.user);
+
+/** What the account button offers next: the other saved sign-in, or adding one. */
+export function nextAccount() {
+  const saved = savedAccounts();
+  const other = saved.find(item => !item.active);
+  if (other) return { provider: other.provider, label: `Switch to ${other.label}` };
+  return { provider: '', label: saved.length ? `Add ${activeName === 'anilist' ? 'MyAnimeList' : 'AniList'}` : 'Connect account' };
+}
+
+/** Moves to a sign-in that is already saved. No browser is involved. */
+export function switchAccount(name) {
+  if (!PROVIDERS[name]?.account()) return false;
+  applyActive(name);
+  try { localStorage.setItem(ACTIVE_KEY, name); } catch { /* private mode */ }
+  dispatchEvent(new CustomEvent('koma:account'));
+  syncNow().catch(error => dispatchEvent(new CustomEvent('koma:sync-error', { detail: error.message })));
+  return true;
+}
+
+/** Signs out of the account in use. The other one stays, and takes over. */
 export function signOut() {
   const pairingId = loadPending()?.pairingId;
   clearPending();
   if (pairingId) void cancelPairing(pairingId);
   const current = provider();
   if (current) current.signOut();
+  if (switchAccount(savedAccounts()[0]?.provider)) return;
   try { localStorage.setItem(ACTIVE_KEY, ''); } catch { /* private mode */ }
   applyActive('');
   dispatchEvent(new CustomEvent('koma:account'));

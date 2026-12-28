@@ -1,6 +1,7 @@
 // MangaDex catalogue and chapter reader. The browser only talks to Koma's
 // fixed /api/manga routes; page requests never accept an arbitrary upstream URL.
 import { atsumaruChapter, atsumaruChapters, atsumaruPage, isAtsumaruChapter } from './atsumaru.js';
+import { retry } from './retry.js';
 import { isWeebCentralChapter, weebCentralChapter, weebCentralChapters, weebCentralPage } from './weebcentral.js';
 
 const API = 'https://api.mangadex.org';
@@ -36,16 +37,20 @@ async function request(path, values = {}, ttl = 60) {
   if (hit && Date.now() - hit.at < ttl * 1000) return hit.promise;
   if (hit) cache.delete(url);
   const promise = (async () => {
-    let response;
+    let response, text;
     try {
-      response = await fetch(url, {
-        headers: { Accept: 'application/json', 'User-Agent': USER_AGENT },
-        signal: AbortSignal.timeout(20000),
+      [response, text] = await retry(async () => {
+        const answer = await fetch(url, {
+          headers: { Accept: 'application/json', 'User-Agent': USER_AGENT },
+          signal: AbortSignal.timeout(20000),
+        });
+        return [answer, await answer.text()];
       });
     } catch (error) {
       throw problem(`Couldn't reach MangaDex (${error.cause?.code || error.name}).`, 503);
     }
-    const body = await response.json().catch(() => ({}));
+    let body = {};
+    try { body = JSON.parse(text); } catch { /* an error page */ }
     if (!response.ok || body.result === 'error') {
       const retryAfter = Number(response.headers.get('retry-after')) || 0;
       const detail = body.errors?.map(error => error.detail || error.title).filter(Boolean)[0];
@@ -262,10 +267,10 @@ async function pageLocation(id, index, quality) {
 async function downloadImage(url, source) {
   let response;
   try {
-    response = await fetch(url, {
+    response = await retry(() => fetch(url, {
       headers: { Accept: 'image/avif,image/webp,image/png,image/jpeg,*/*', 'User-Agent': USER_AGENT },
       signal: AbortSignal.timeout(30000),
-    });
+    }));
   } catch (error) {
     throw problem(`Couldn't reach the ${source} (${error.cause?.code || error.name}).`, 503);
   }

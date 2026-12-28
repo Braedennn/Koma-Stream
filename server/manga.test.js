@@ -372,3 +372,18 @@ test('chapters MangaDex lacks come from Atsumaru, one release each, and can be r
   await assert.rejects(mangaChapters(id, 'constructor'), error => error.status === 400);
   await assert.rejects(mangaChapter('at-nope'), error => error.status === 400);
 });
+
+test('a dropped MangaDex connection is tried again, a timeout is not', async t => {
+  const dropped = () => Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_SOCKET' } });
+  let calls = 0;
+  useFetch(t, async () => {
+    if (++calls < 3) throw dropped();
+    return json({ result: 'ok', data: [mangaItem(uuid(1))], total: 1, offset: 0, limit: 24 });
+  });
+  assert.equal((await browseManga(new URLSearchParams('search=Dropped'))).media.length, 1);
+  assert.equal(calls, 3);
+  calls = 0;
+  useFetch(t, async () => { calls++; throw new DOMException('late', 'TimeoutError'); });
+  await assert.rejects(browseManga(new URLSearchParams('search=Late')), /TimeoutError/);
+  assert.equal(calls, 1);
+});

@@ -6,6 +6,7 @@ const toast = text => dioxus.send({event:'notice',text});
 let options = {}, prefs = {};
 const profileKey = k => k;
 const motionAllowed = () => !!options.previews;
+const isLitePhone = () => false;
 const account = () => ({name:options.name});
 const normalizeDubLang = code => /^[a-z]{2}$/.test(code || '') ? code : 'en';
 const fetch = (url, init) => window.fetch(new URL(url, base), init);
@@ -88,7 +89,6 @@ window.komaFeatures={
     else clearEpisodeContext();
     for(const [key,val] of Object.entries(captionStyle())) document.documentElement.style.setProperty(key,val);
     document.documentElement.dataset.ccPosition=prefs.ccPosition||'bottom';
-    window.komaRustMedia?.position();
     if(previous.language!==undefined && previous.language!==value.language) window.komaRustMedia?.selectSubtitle(value.language||'en',true);
     rooms.label();
   },

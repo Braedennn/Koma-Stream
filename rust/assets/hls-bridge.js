@@ -70,22 +70,11 @@
       track.srclang = subtitle.lang || '';
       track.src = subtitle.url;
       track.default = false;
-      track.addEventListener('load', position);
       v.appendChild(track);
       track.track.mode = 'disabled';
     }
     if (captions) selectSubtitle(language || 0, true);
     else selectSubtitle(-1, true);
-  }
-
-  function position() {
-    const top = document.documentElement.dataset.ccPosition === 'top';
-    for (const track of video()?.textTracks || []) {
-      if (track.mode !== 'showing') continue;
-      for (const cue of track.cues || []) {
-        if ('line' in cue) { cue.snapToLines = false; cue.line = top ? 6 : 82; }
-      }
-    }
   }
 
   function selectSubtitle(which, automatic = false) {
@@ -98,7 +87,6 @@
       : (typeof which === 'number' && which >= 0 ? tracks[which] : null);
     activeTrack = selected || null;
     enforceTracks();
-    position();
     if (hls) {
       hls.subtitleDisplay = which !== -1;
       if (typeof which === 'number' && which < 0) hls.subtitleTrack = -1;
@@ -144,7 +132,7 @@
     if (!v || !root) return;
     picture = options.picture === 'fill' ? 'fill' : 'whole';
     // One per video element: its sound can only be captured once.
-    if (nightAudio?.video !== v) nightAudio = new window.KomaNightAudio(v);
+    if (nightAudio?.video !== v) { nightAudio = new window.KomaNightAudio(v); new window.KomaCaptions(v); }
     nightAudio.set(options.night);
     upscaler?.destroy();
     upscaler = new window.KomaUpscaler(v, new URL('upscale-renderer.js', options.hlsScript).href);
@@ -298,7 +286,7 @@
     upscale(mode) { upscaler?.setMode(mode, true); },
     night(on) { nightAudio?.set(on); },
     skipTime(seconds) { step = seconds; },
-    load, play, pause, seek, volume, speed, fullscreen, quality, levels, ensureHls, position, tracks,
+    load, play, pause, seek, volume, speed, fullscreen, quality, levels, ensureHls, tracks,
     selectSubtitle, seekClientX, volumeClientX, pictureMode, destroy,
     togglePlay() { const v = video(); if (v) v.paused ? play() : pause(); },
     mute() { const v = video(); if (v) v.muted = !v.muted; },

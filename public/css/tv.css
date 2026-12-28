@@ -955,10 +955,6 @@ html.fs-video body { padding-left: 0; }
    drawn around a round button on a dark picture looks like a piece of paper
    somebody left there. */
 html.tv .kplayer { container-type: inline-size; }
-/* The 1440px canvas is enlarged by 4/3 on a 1080p set. A 1.5 cue multiplier
-   keeps Extra Large at the intended 64 physical pixels instead of doubling it
-   a second time when the rest of the television controls grow. */
-html.tv .kplayer video::cue { font-size: calc(var(--cc-size, 18px) * 1.5); }
 html.tv .kp-top {
   padding: 24px 28px 48px;
   background: linear-gradient(180deg, rgba(0, 0, 0, .8), rgba(0, 0, 0, 0));

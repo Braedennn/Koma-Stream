@@ -16,17 +16,21 @@ export function publicAuth(providers, address = process.env.KOMA_ANILIST_EXCHANG
       throw new Error('Expected an HTTPS AniList exchange URL without credentials, a query or a fragment.');
     }
     config.anilist.exchangeUrl = url.href;
+    config.myanimelist.exchangeUrl = new URL('myanimelist', url).href;
   }
   return config;
 }
 
-export async function verifyExchange({ anilist }) {
-  if (!anilist.exchangeUrl) throw new Error('Configure KOMA_ANILIST_EXCHANGE_URL before releasing Koma.');
-  const response = await fetch(anilist.exchangeUrl, { redirect: 'error', signal: AbortSignal.timeout(15000) });
-  const info = await response.json().catch(() => null);
-  if (!response.ok || info?.clientId !== anilist.clientId || info?.flow !== 'code'
-      || info?.redirectUri !== 'http://localhost:4000/auth/anilist') {
-    throw new Error('The AniList exchange is unavailable or configured for a different client or callback.');
+export async function verifyExchange(config) {
+  for (const [key, label] of [['anilist', 'AniList'], ['myanimelist', 'MyAnimeList']]) {
+    const { exchangeUrl, clientId } = config[key] || {};
+    if (!exchangeUrl) throw new Error('Configure KOMA_ANILIST_EXCHANGE_URL before releasing Koma.');
+    const response = await fetch(exchangeUrl, { redirect: 'error', signal: AbortSignal.timeout(15000) });
+    const info = await response.json().catch(() => null);
+    if (!response.ok || info?.clientId !== clientId || info?.flow !== 'code'
+        || info?.redirectUri !== `http://localhost:4000/auth/${key}`) {
+      throw new Error(`The ${label} exchange is unavailable or configured for a different client or callback.`);
+    }
   }
 }
 

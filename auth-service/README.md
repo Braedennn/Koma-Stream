@@ -1,19 +1,21 @@
-# AniList code exchange
+# Sign-in code exchange
 
 Koma signs in with the OAuth authorization-code flow. The browser or app
 receives a short-lived code, then posts it to this small HTTPS service, which
-adds the AniList application secret and exchanges the code for a token. The
-secret never ships in an APK or installer.
+adds the provider's application secret and exchanges the code for a token. The
+secrets never ship in an APK or installer.
 
-The deployed endpoint is:
+The deployed endpoints are:
 
 ```
 https://koma-anilist-auth.vercel.app/api/anilist
+https://koma-anilist-auth.vercel.app/api/myanimelist
 ```
 
 `GET` reports the configured client ID and callback so a release preflight can
 verify the deployment. `POST` accepts the same form body Koma sends:
-`grant_type`, `client_id`, `redirect_uri` and `code`.
+`grant_type`, `client_id`, `redirect_uri` and `code`. MyAnimeList also takes the
+PKCE `code_verifier`, and `grant_type=refresh_token` to renew a session.
 
 ## Deploy on Vercel
 
@@ -21,7 +23,8 @@ verify the deployment. `POST` accepts the same form body Koma sends:
 2. Set the environment variables:
    - `KOMA_ANILIST_CLIENT_ID` — the public AniList client ID
    - `KOMA_ANILIST_CLIENT_SECRET` — the private application secret
-3. Deploy. The only route is `/api/anilist`.
+   - `KOMA_MAL_CLIENT_ID` and `KOMA_MAL_CLIENT_SECRET` — the same for MyAnimeList
+3. Deploy. The routes are `/api/anilist` and `/api/myanimelist`.
 
 `server.mjs` is a loopback test server with the same handler:
 
@@ -31,17 +34,18 @@ $env:KOMA_ANILIST_CLIENT_SECRET = "..."
 node auth-service/server.mjs
 ```
 
-The registered callback is always `http://localhost:4000/auth/anilist`; the
+The registered callbacks are always `http://localhost:4000/auth/anilist` and
+`http://localhost:4000/auth/myanimelist`; the
 pairing flow on phones and TVs bridges that loopback callback back into the app.
 
 ## Release verification
 
 `tools/public-auth.mjs` writes the packaged configuration and checks the live
-endpoint:
+endpoints:
 
 ```powershell
 node tools/public-auth.mjs write rust/target/auth.json
 node tools/public-auth.mjs verify rust/target/auth.json
 ```
 
-The packaged file contains only client IDs and the exchange URL.
+The packaged file contains only client IDs and the exchange URLs.

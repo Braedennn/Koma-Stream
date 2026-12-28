@@ -268,7 +268,7 @@ export async function watch(root, { params: [id], query, alive }) {
     sleepTimer: () => ({ at: sleepAt, episodes: aired.filter(e => e === ep || (e.n > ep.n && !skipped(e.n))).map(e => e.n) }),
     onSleep: n => { sleepAt = n; },
     onAudio: t => switchAudio(t),
-    onDubLang: code => { setDubLanguage(code); dispatchEvent(new CustomEvent('koma:audio')); },
+    onDubLang: code => { setAudioPref('dub'); setDubLanguage(code); dispatchEvent(new CustomEvent('koma:audio')); },
     onRestart: () => { if (mode === 'episode' && playable(ep)) writeProgress(a.id, null); }, // "start from the beginning" drops the saved point
     onRefresh: () => loadStream({ keepTime: true, fresh: true, avoidServer: currentServer }),
     onFindSubtitles: () => openSubtitleSearch(player, {

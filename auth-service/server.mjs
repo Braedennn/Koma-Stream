@@ -1,7 +1,10 @@
-// For a self-hosted deployment, proxy HTTPS /api/anilist to this loopback server.
+// For a self-hosted deployment, proxy HTTPS /api/ to this loopback server.
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
-import exchange from './api/anilist.mjs';
+import anilist from './api/anilist.mjs';
+import myanimelist from './api/myanimelist.mjs';
+
+const routes = { '/api/anilist': anilist, '/api/myanimelist': myanimelist };
 
 export function createExchangeServer() {
   return createServer({ requestTimeout: 20000 }, async (req, res) => {
@@ -9,7 +12,8 @@ export function createExchangeServer() {
     res.setHeader('Content-Type', 'application/json');
     res.status = code => { res.statusCode = code; return res; };
     res.json = data => res.end(JSON.stringify(data));
-    if (req.url !== '/api/anilist') return res.status(404).json({ error: 'Not found' });
+    const exchange = Object.hasOwn(routes, req.url) && routes[req.url];
+    if (!exchange) return res.status(404).json({ error: 'Not found' });
     try {
       if (req.method === 'POST') {
         let body = '';

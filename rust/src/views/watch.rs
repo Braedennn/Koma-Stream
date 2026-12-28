@@ -297,6 +297,7 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
     use_effect(move || {
         document::eval(include_str!("../../../public/js/upscaler.js"));
         document::eval(include_str!("../../../public/js/night-audio.js"));
+        document::eval(include_str!("../../../public/js/captions.js"));
         document::eval(include_str!("../../assets/hls-bridge.js"));
         context.update_saved(|saved| {
             saved.continue_hidden.remove(&anime_id);

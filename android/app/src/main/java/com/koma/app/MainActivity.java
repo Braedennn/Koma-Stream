@@ -971,7 +971,11 @@ public class MainActivity extends Activity {
 
       Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
       intent.addCategory(Intent.CATEGORY_BROWSABLE);
-      startActivity(intent);
+      // Some video players claim every web link. Sign-in belongs in a browser.
+      Intent browser = new Intent(intent);
+      browser.setSelector(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER));
+      try { startActivity(browser); }
+      catch (android.content.ActivityNotFoundException noBrowser) { startActivity(intent); }
     } catch (Exception error) {
       stopOAuthCallbackServer();
       traceThrowable(this, "could not open account sign-in", error);

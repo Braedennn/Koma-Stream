@@ -85,12 +85,15 @@ async function refreshAccessToken(ticket = lifetime) {
       body: JSON.stringify({ refreshToken }),
     });
     const data = await response.json().catch(() => ({}));
+    // MAL has already replaced the old token, so the new one is kept even when
+    // the viewer moved to the other account in the meantime.
+    if (response.ok && acct.refreshToken === refreshToken) setSession(data);
     assertLifetime(ticket);
     if (!response.ok) {
-      signOut();
-      throw Object.assign(new Error(data.error || 'Your MyAnimeList sign-in expired. Sign in again.'), { status: 401 });
+      // Only a refusal ends the session. An outage must not.
+      if (response.status === 401) signOut();
+      throw Object.assign(new Error(data.error || 'Your MyAnimeList sign-in expired. Sign in again.'), { status: response.status });
     }
-    setSession(data);
     return data.accessToken;
   })();
   const current = { ticket, promise: operation };

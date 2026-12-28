@@ -5,6 +5,7 @@ import { $, $$, esc, icon } from './ui.js';
 import { profileKey } from './profiles.js';
 import { dubLanguageName } from './streaming.js';
 import './upscaler.js';
+import './captions.js';
 import './night-audio.js';
 
 const PREFS_KEY = profileKey('koma.player');
@@ -262,8 +263,8 @@ export class Player {
     this._frameTry = null; this._frameBars = false; this._frameTries = 0;
     this._ccWant = false;   // should a caption be showing right now
     this._ccSelected = '';  // an exact release, when the viewer picked one
-    this._cueOriginal = new WeakMap();
 
+    new KomaCaptions(this.video);
     this.upscaler = new KomaUpscaler(this.video, '/js/lib/upscale-renderer.js');
     this.night = new KomaNightAudio(this.video);
     this.night.set(prefs.nightMode);
@@ -281,33 +282,17 @@ export class Player {
     // text track off the list; the tracks come back as new objects with every
     // caption off. So the pick is re-applied whenever the tracks change and
     // whenever the media loads — the caption the viewer asked for stays.
-    this.video.textTracks.addEventListener('addtrack', () => { this.applyCC(); this.hookTracks(); });
+    this.video.textTracks.addEventListener('addtrack', () => this.applyCC());
     this.video.textTracks.addEventListener('change', () => this.applyCC());
     this.video.addEventListener('loadstart', () => this.applyCC());
-    this.hookTracks();
-  }
-
-  /**
-   * Watch the caption tracks.
-   *
-   * A caption that starts while the show is paused has to be put on the
-   * screen as soon as it appears, not at the next tick of the clock - and the
-   * clock does not tick while the show is paused.
-   */
-  hookTracks() {
-    for (const track of this.video.textTracks) {
-      if (track._komaHook) continue;
-      track._komaHook = true;
-      track.addEventListener('cuechange', () => this.placeCues());
-    }
   }
 
   /* ---------- public API ---------- */
 
-  /** Caption appearance lives on the player, so native cues inherit it. */
+  /** Caption appearance lives on the player, so the caption layer inherits it. */
   applyCCStyle() {
     for (const [key, value] of Object.entries(captionStyle())) this.container.style.setProperty(key, value);
-    this.placeCues();
+    document.documentElement.dataset.ccPosition = prefs.ccPosition === 'top' ? 'top' : 'bottom';
   }
 
   /** The player takes the shape of the video it is showing, so there are no
@@ -428,7 +413,6 @@ export class Player {
     if (!this.isFullscreen) {
       set('--kp-v-w', null); set('--kp-v-h', null); set('--kp-v-left', null); set('--kp-v-top', null);
       this.container.classList.remove('kp-whole', 'kp-fill');
-      this.placeCues();
       return;
     }
     const box = this.container.getBoundingClientRect();
@@ -442,7 +426,6 @@ export class Player {
       set('--kp-v-w', null); set('--kp-v-h', null); set('--kp-v-left', null); set('--kp-v-top', null);
       this.container.classList.remove('kp-fill');
       this.container.classList.add('kp-whole');
-      this.placeCues();
       return;
     }
     // The picture: the part of the frame that is the show, with the bars of
@@ -476,57 +459,6 @@ export class Player {
     set('--kp-v-top', `${-vy * ky}px`);
     this.container.classList.remove('kp-whole');
     this.container.classList.add('kp-fill');
-    this.placeCues();
-  }
-
-  /**
-   * Keep ordinary bottom captions above the edge and the player controls.
-   * Deliberately positioned source cues keep their original placement. When
-   * the picture is cropped, the visible bottom is used instead of the part of
-   * the picture that has fallen off the screen.
-   */
-  placeCues() {
-    const v = this.video;
-    const box = this.container.getBoundingClientRect();
-    const r = v.getBoundingClientRect();
-    if (!r.height || !box.height) return;
-    // The part of the picture that is on the screen.
-    const botF = Math.min(1, (box.bottom - r.top) / r.height);
-    const over = botF < 0.999 || r.top < box.top - 1;
-    // Twelve percent leaves room for the controls without putting dialogue
-    // in the middle of the picture. Extra Large TV captions get another six
-    // percent: a long sentence can wrap to two lines, so the cue needs clear
-    // space below its second line as well as the first. Scale it when cropped.
-    const extraLargeTv = document.documentElement.classList.contains('tv') && prefs.ccSize === 'huge';
-    const lift = (extraLargeTv ? 0.18 : 0.12) * box.height / r.height;
-    const bottomLine = Math.max(0, Math.min(100, (botF - lift) * 100));
-    for (const track of v.textTracks) {
-      if (track.mode !== 'showing') continue;
-      for (const cue of track.activeCues || []) {
-        if (!cue || typeof cue !== 'object') continue;
-        if (!this._cueOriginal.has(cue)) this._cueOriginal.set(cue, { line: cue.line, snapToLines: cue.snapToLines });
-        const original = this._cueOriginal.get(cue);
-        if (prefs.ccPosition === 'top') {
-          cue.snapToLines = false;
-          cue.line = 7;
-          cue._komaMoved = true;
-          continue;
-        }
-        if (!over && original.line !== 'auto') {
-          // A release may place a sign or a speaker somewhere deliberately.
-          // Only ordinary automatic bottom captions get the raised position.
-          if (cue._komaMoved) {
-            cue.snapToLines = original.snapToLines;
-            cue.line = original.line;
-            cue._komaMoved = false;
-          }
-          continue;
-        }
-        cue.snapToLines = false;
-        cue.line = bottomLine;
-        cue._komaMoved = true;
-      }
-    }
   }
 
   /** How tall the control bar is right now. */
@@ -977,7 +909,6 @@ export class Player {
       }
       this.el.cc.hidden = !fresh.length && !fallback.length;
       this.el.cc.classList.toggle('on', this._ccWant && Boolean(pick || shown));
-      this.placeCues();
     } finally {
       this._ccApplying = false;
       // Mode changes can synchronously emit another textTracks change. Collapse
@@ -1495,9 +1426,6 @@ export class Player {
       this._frameTries++;
       this.lookForFrame();
     }
-    // The captions follow the picture: when the picture is bigger than the
-    // screen, they are moved up into the part of it that is on the screen.
-    if (this.isFullscreen) this.placeCues();
     if (!this.state.scrubbing) {
       const p = dur ? t / dur * 100 : 0;
       this.el.played.style.width = `${p}%`;
