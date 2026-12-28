@@ -407,6 +407,9 @@ export async function getAnikotoServers(episodeId: string, fresh = false): Promi
   // Kiwi Mapper side-channel — independent CDN, requires MAL id + timestamp
   if (dataMal && dataTimestamp) {
     for (const type of ['sub', 'dub'] as const) {
+      // A guess, not a listing: on an episode without a dub it would turn "no dub"
+      // into "the dub is broken", and the viewer would not be sent back to the sub.
+      if (foundServers && !servers.some(s => s.type === type)) continue;
       servers.push({
         name: `Kiwi Stream (${type})`,
         sourceId: `kiwi::${dataMal}::${epNumStr}::${dataTimestamp}::${type}`,

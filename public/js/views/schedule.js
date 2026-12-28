@@ -78,8 +78,8 @@ export async function schedule(root, { query, alive }) {
       const pill = mins <= 0 ? '<span class="pill done">Aired</span>'
         : mins < 180 ? `<span class="pill soon">${relTime(s.airingAt)}</span>`
           : `<span class="pill up">${relTime(s.airingAt)}</span>`;
-      // Aired episodes jump straight to the player; upcoming ones open the title page.
-      return `<a class="slot${inList(s.media.id) ? ' mine' : ''}" href="${mins <= 0 ? `/watch/${s.media.id}?ep=${s.episode}` : `/anime/${s.media.id}`}" style="animation-delay:${Math.min(i, 12) * 35}ms">
+      // Aired shows jump straight to the player, at your own next episode; upcoming ones open the title page.
+      return `<a class="slot${inList(s.media.id) ? ' mine' : ''}" href="${mins <= 0 ? `/watch/${s.media.id}` : `/anime/${s.media.id}`}" style="animation-delay:${Math.min(i, 12) * 35}ms">
         <time datetime="${t.toISOString()}">${t.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time>
         ${img(small(s.media))}
         <span><b>${esc(name(s.media))}</b><small>Episode ${s.episode}${s.media.episodes ? ` of ${s.media.episodes}` : ''}${inList(s.media.id) ? ' · In your list' : ''}</small></span>

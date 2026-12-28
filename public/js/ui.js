@@ -114,15 +114,15 @@ const posterSet = a => (a.coverImage?.large && a.coverImage?.extraLarge
   ? ` srcset="${esc(a.coverImage.large)} 230w, ${esc(a.coverImage.extraLarge)} 460w" sizes="(max-width: 560px) 45vw, (max-width: 1150px) 22vw, 15vw"`
   : '');
 
-export function card(a, { progress = false, note = '', seen: seenIn = null, dismiss = false, tvDetail = [], ep = 0 } = {}) {
+export function card(a, { progress = false, note = '', seen: seenIn = null, dismiss = false, tvDetail = [], play = false } = {}) {
   // On a television a card opens the details page, like everything else:
   // watching takes the whole screen, so arriving there is asked for by the
   // button that says so - never by pointing at a poster.
   const tvNow = () => document.documentElement.classList.contains('tv')
     || new URLSearchParams(location.search).get('tv') === '1';
   const television = tvNow();
-  // `ep` is the one episode a card is about: it plays that one.
-  const href = television || !(progress || ep) ? `/anime/${a.id}` : `/watch/${a.id}${ep ? `?ep=${ep}` : ''}`;
+  // `play` opens the player instead of the details: at your own next episode, not the newest.
+  const href = television || !(progress || play) ? `/anime/${a.id}` : `/watch/${a.id}`;
   // `seen` lets a caller state how many episodes *this* view counts — the continue
   // watching rail knows what you watched here, which is not always everything marked.
   const seen = progress ? (Number.isFinite(seenIn) ? seenIn : watchedSet(a.id).size) : 0;
@@ -134,7 +134,7 @@ export function card(a, { progress = false, note = '', seen: seenIn = null, dism
     : [];
   // The trailer id is what the hovered card plays. Most titles have one.
   const yt = ytId(a);
-  if (globalThis.KomaAndroid?.render && (television || !ep)) { // the native card cannot link to one episode
+  if (globalThis.KomaAndroid?.render && (television || !play)) { // the native card opens the player only for `progress`
     const html = KomaAndroid.render(JSON.stringify({
       kind: 'card', id: Number(a.id), title: name(a), progress, dismiss, details: tvLines.map(String),
       image: img(a.coverImage?.large || big(a), '', posterSet(a)), quick: quickBtn(a.id),

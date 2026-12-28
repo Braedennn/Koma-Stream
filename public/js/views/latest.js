@@ -9,6 +9,6 @@ export async function latest(root, { alive }) {
   </div>`;
   const { media } = await api('/latest');
   if (!alive()) return;
-  if (media.length) $('#grid', root).innerHTML = media.map(a => card(a, { note: latestNote(a), ep: a.latest.episode })).join('');
+  if (media.length) $('#grid', root).innerHTML = media.map(a => card(a, { note: latestNote(a), play: true })).join('');
   else $('#grid', root).outerHTML = `<div class="empty-state"><div class="bubble">${icon('clock')}</div><h2>Nothing new this week</h2><p>New episodes show up here as soon as they air.</p></div>`;
 }

@@ -311,13 +311,14 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
         let Some(Ok(stream)) = &*stream else { return };
         let wanted = audio.peek().clone();
         let Some((_, language)) = wanted.split_once('-') else { return };
-        if stream.audio != "dub" || *told_no_dub.peek() == wanted { return; }
-        let heard = stream.data["dubLang"].as_str().unwrap_or("en");
-        if heard == language { return; }
+        let heard = if stream.audio == "dub" { stream.data["dubLang"].as_str().unwrap_or("en") } else { "sub" };
+        let told = format!("{wanted} {heard}");
+        if heard == language || *told_no_dub.peek() == told { return; }
         let name = crate::state::dub_language_name;
+        let instead = if heard == "sub" { "back to sub".into() } else { format!("playing {}", name(heard)) };
         let mut state = context.state;
-        state.write().notice = Some(format!("No {} dub for this episode, playing {}", name(language), name(heard)));
-        told_no_dub.set(wanted);
+        state.write().notice = Some(format!("No {} dub for this episode, {instead}", name(language)));
+        told_no_dub.set(told);
     });
 
     // Episode titles and air dates can arrive after playback starts.

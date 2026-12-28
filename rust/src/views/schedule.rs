@@ -156,7 +156,7 @@ fn ScheduleSlot(entry: Value, airing: i64, local: DateTime<Local>, index: usize)
     let destination = if aired {
         Route::Watch {
             anime_id: media.id,
-            episode,
+            episode: 0, // the viewer's own next one, not the newest
             at: None,
         }
     } else {

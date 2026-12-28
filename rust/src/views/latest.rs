@@ -24,8 +24,8 @@ fn note(media: &Media, now: i64) -> Option<String> {
 #[component]
 pub(crate) fn LatestCard(media: Media) -> Element {
     let note = note(&media, chrono::Local::now().timestamp());
-    let resume = media.latest.as_ref().map(|latest| (latest.episode, None));
-    rsx! { MediaCard { media, note, resume } }
+    // Episode 0 is the viewer's own next one: the newest would spoil a show just being started.
+    rsx! { MediaCard { media, note, resume: (0, None) } }
 }
 
 #[component]

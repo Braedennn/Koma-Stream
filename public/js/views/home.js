@@ -47,7 +47,7 @@ async function latestRail(slot, alive) {
   if (!alive() || !media.length) return;
   slot.insertAdjacentHTML('afterend', row({
     title: 'Latest releases', sub: 'New episodes from the past week.', link: '/latest',
-    body: media.slice(0, 18).map(a => card(a, { note: latestNote(a), ep: a.latest.episode })).join(''),
+    body: media.slice(0, 18).map(a => card(a, { note: latestNote(a), play: true })).join(''),
   }));
   const section = slot.nextElementSibling;
   slot.remove();
