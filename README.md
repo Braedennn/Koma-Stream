@@ -27,8 +27,8 @@ platform, no runtime dependencies, no console windows.
 - Local library, progress and preferences, with optional two-way AniList or
   MyAnimeList sync
 - Sub and dub episode counts on every card
-- Dub language preference: Spanish, Portuguese, French, German, Italian or
-  Russian where an episode has it, English where it does not
+- Dub language preference: Spanish, Portuguese, French, German, Italian, Russian
+  or Hindi where an episode has it, English where it does not
 - A custom hls.js player with quality, speed, captions, picture-in-picture,
   keyboard shortcuts, auto-skip and autoplay next
 - Latest releases: new episodes from the past week, newest first
@@ -62,7 +62,7 @@ embedded players and picture-in-picture use the original video.
 | Android phone/tablet | `Koma-<version>-phone.apk` | [`android/`](android/README.md) |
 | Android TV | `Koma-<version>-tv.apk` | [`android/`](android/README.md) |
 
-The current release is **1.14.2**. All three apps check GitHub's latest release,
+The current release is **1.14.3**. All three apps check GitHub's latest release,
 verify the `sha256:` digest, and ask before installing.
 
 ## Architecture
