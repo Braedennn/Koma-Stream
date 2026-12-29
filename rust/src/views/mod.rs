@@ -1,5 +1,6 @@
 mod anime;
 mod browse;
+mod downloads;
 mod home;
 mod latest;
 mod library;
@@ -15,6 +16,7 @@ mod watch;
 
 pub use anime::AnimeDetails;
 pub use browse::Browse;
+pub use downloads::Downloads;
 pub use home::Home;
 pub(crate) use home::ContinueCard;
 pub use latest::Latest;

@@ -8,5 +8,12 @@ export function nextPlayable(list, ep, skip = () => false) {
   return next && !next.later ? next : null;
 }
 
+/** The episodes that play by themselves after `ep`, in order. */
+export function upNext(list, ep, skip, sleepAt = 0) {
+  const all = [];
+  for (let next = nextPlayable(list, ep, skip); next && !sleepStops(sleepAt, next) && all.length < 50; next = nextPlayable(list, next, skip)) all.push(next);
+  return all;
+}
+
 /** Does the sleep timer (0 = off) stop playback before `next`? Another season always counts as after it. */
 export const sleepStops = (sleepAt, next) => Boolean(sleepAt && (!next || next.media || next.n > sleepAt));

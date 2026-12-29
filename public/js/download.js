@@ -1,8 +1,8 @@
-// Saving episodes as video files, one after another. The phone app writes them to
-// Downloads/Koma itself; a browser uses its own downloads.
+// Saving episodes as video files, one after another. The phone and Linux apps write
+// them to Downloads/Koma themselves; a browser uses its own downloads.
 import { $, $$, esc, icon, toast } from './ui.js';
 
-const phone = () => (window.KomaAndroid?.download ? window.KomaAndroid : null);
+const phone = () => [window.KomaAndroid, window.koma].find(app => app?.download) || null;
 const wait = ms => new Promise(done => setTimeout(done, ms));
 let show = null;    // what the popup offers: { anilistId, type, dubLang, episodes, ep }
 let picked = new Set();
@@ -48,8 +48,10 @@ async function save(ep, { anilistId, type, dubLang }, mine) {
       };
       if (!app.download(JSON.stringify(files))) { told = null; done({ error: 'Another episode is still being saved.' }); }
     });
-    if (full || end.full) throw fatal('There isn’t enough free space on this phone.');
+    if (full || end.full) throw fatal('There isn’t enough free space on this device.');
     if (end.error && !mine.stop) throw new Error(end.error);
+    if (end.files) await fetch('/api/downloads', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...info.saved, files: end.files }) }).catch(() => {});
     return end.done || '';
   }
   for (const [href, name] of files) {

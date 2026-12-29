@@ -48,11 +48,23 @@ fn bridge(base: &str) -> String {
             &controller(include_str!("../../public/js/preview.js")),
         )
         .replace(
+            "/* REPORT */",
+            &controller(include_str!("../../public/js/report.js")),
+        )
+        .replace(
+            "/* DUBS */",
+            &controller(include_str!("../../public/js/dub-alerts.js")),
+        )
+        .replace(
             "/* CAPTIONS */",
             &controller(&format!("const CC_STYLE ={style}")),
         )
         .replace("ROOM_HTML", &json!(room).to_string())
         .replace("API_BASE", &json!(base).to_string())
+}
+
+pub(crate) fn open_report(about: Value) {
+    document::eval(&format!("window.komaFeatures?.report({about})"));
 }
 
 pub(crate) fn use_integrations() {
@@ -76,6 +88,15 @@ pub(crate) fn use_integrations() {
                         anime_id: id.unwrap(),
                         episode,
                         at: None,
+                    });
+                }
+                Some("report") => {
+                    let serial = msg["serial"].as_u64().unwrap_or_default();
+                    let mut report = msg["report"].clone();
+                    report["app"] = "Windows".into();
+                    spawn(async move {
+                        let error = context.api.post("/api/report", &report).await.err().map(|error| error.to_string());
+                        document::eval(&format!("window.komaFeatures?.preview({serial},{})", json!(error)));
                     });
                 }
                 Some("preview") if id.is_some() => {
@@ -123,6 +144,10 @@ pub(crate) fn use_integrations() {
             }
             loop {
                 let now = chrono::Utc::now().timestamp();
+                if context.state.peek().saved.settings.preferred_audio == "dub" {
+                    let ids = json!(account.library.peek().library.iter().filter(|(_, entry)| entry.in_library()).map(|(id, _)| *id).collect::<Vec<_>>());
+                    document::eval(&format!("window.komaFeatures?.dubs({ids})"));
+                }
                 if let Ok(data) = context
                     .api
                     .get(&format!("/api/schedule?from={}&to={now}", now - 1500))

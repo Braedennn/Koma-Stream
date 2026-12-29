@@ -81,6 +81,9 @@ public class RNNodeJsMobileModule {
   }
 
   private void asyncInit(Context context) {
+    // The activity can be recreated while the first copy is under way. A second copy
+    // would take the files from under the Node that is starting on them.
+    if (_startedNodeAlready) return;
     if (wasAPKUpdated(context)) {
       try {
         initSemaphore.acquire();
@@ -170,7 +173,7 @@ public class RNNodeJsMobileModule {
     } catch (PackageManager.NameNotFoundException e) {
       e.printStackTrace();
     }
-    return lastUpdateTime != previousLastUpdateTime;
+    return lastUpdateTime != previousLastUpdateTime || !new File(nodeJsProjectPath, "main.js").exists();
   }
 
   private void saveLastUpdateTime(Context context) {

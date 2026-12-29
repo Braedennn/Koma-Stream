@@ -12,8 +12,6 @@ import { cacheGet, cacheSet } from '../utils/cache';
 //   /ajax/episode/list/{id}    → episode list fragment (AJAX fallback)
 //   /ajax/server/list?servers= → server list fragment
 //   /ajax/server?get=&sv=      → resolves a server to its embed URL
-//   + a "Kiwi Mapper" side-channel keyed by MAL id, independent of the
-//     regular server list, that points at a CDN not behind bot-protection.
 // ══════════════════════════════════════════════════════════════
 
 const BASE = 'https://anikoto.net';
@@ -39,17 +37,11 @@ const DEFAULT_HEADERS: Record<string, string> = {
   Referer: BASE + '/',
 };
 
-const KIWI_MAPPER_URLS = [
-  'https://mapper.nekostream.site/api/mal',
-  'https://mapper.mewcdn.online/api/mal',
-];
-
 // Every failure point in the embed-resolution chain below logs through this,
 // so a "not playable" report can be traced to an exact step from Railway logs
 // instead of just a silent null. Grep for "[anikoto]".
 // IMPORTANT: uses util.inspect with depth:null — plain console.error(obj)
-// truncates nested objects at depth 2, which previously hid exactly the
-// field we needed to see (the Kiwi mapper's nested `download` shape).
+// truncates nested objects at depth 2, which hides exactly what is needed.
 function log(label: string, extra?: any) {
   if (extra !== undefined) console.error(`[anikoto] ${label}`, inspect(extra, { depth: null, colors: false, maxArrayLength: 20 }));
   else console.error(`[anikoto] ${label}`);
@@ -71,6 +63,7 @@ export interface AnikotoEpisode {
   num: number;
   id: string;
   title: string;
+  dub?: boolean;
 }
 
 export interface AnikotoServer {
@@ -292,7 +285,8 @@ interface RawEpisode {
   title: string;
   dataIds?: string;
   dataMal?: string;
-  dataTimestamp?: string;
+  /** Whether the site has a dub of it; undefined when it does not say. */
+  dub?: boolean;
 }
 
 async function fetchRawEpisodes(slug: string): Promise<RawEpisode[]> {
@@ -334,7 +328,7 @@ async function fetchRawEpisodes(slug: string): Promise<RawEpisode[]> {
       title: $el.attr('title')?.trim() || `Episode ${epNumRaw}`,
       dataIds: $el.attr('data-ids') ?? $el.attr('data-id') ?? undefined,
       dataMal: $el.attr('data-mal') ?? undefined,
-      dataTimestamp: $el.attr('data-timestamp') ?? undefined,
+      dub: $el.attr('data-dub') === undefined ? undefined : $el.attr('data-dub') === '1',
     });
   });
 
@@ -348,10 +342,10 @@ export async function getAnikotoEpisodes(slug: string): Promise<AnikotoEpisode[]
   return raw.map((ep) => ({
     num: ep.num,
     // sourceId for getAnikotoServers() — carries everything needed to fetch
-    // the server list (data-ids) and the Kiwi side-channel (data-mal + data-timestamp)
-    // without a second page fetch.
-    id: `${slug}::${ep.num}::${ep.dataIds ?? ''}::${ep.dataMal ?? ''}::${ep.dataTimestamp ?? ''}`,
+    // the server list (data-ids), and the MAL id Koma checks the entry with.
+    id: `${slug}::${ep.num}::${ep.dataIds ?? ''}::${ep.dataMal ?? ''}`,
     title: ep.title,
+    dub: ep.dub,
   }));
 }
 
@@ -363,7 +357,7 @@ export async function getAnikotoServers(episodeId: string, fresh = false): Promi
   const key = 'anikoto:servers:' + episodeId;
   const cached = !fresh && cacheGet<AnikotoServer[]>(key);
   if (cached) return cached;
-  const [slug, epNumStr, dataIds, dataMal, dataTimestamp] = episodeId.split('::');
+  const [slug, epNumStr, dataIds] = episodeId.split('::');
   if (!slug || !epNumStr) {
     log('getAnikotoServers: malformed episodeId', episodeId);
     return [];
@@ -400,25 +394,11 @@ export async function getAnikotoServers(episodeId: string, fresh = false): Promi
       }
     } catch (err) {
       log('getAnikotoServers: /ajax/server/list threw', { slug, dataIds, ...errInfo(err) });
+      throw err; // no answer is not "this episode has no dub"
     }
   }
 
-  const foundServers = servers.length > 0;
-  // Kiwi Mapper side-channel — independent CDN, requires MAL id + timestamp
-  if (dataMal && dataTimestamp) {
-    for (const type of ['sub', 'dub'] as const) {
-      // A guess, not a listing: on an episode without a dub it would turn "no dub"
-      // into "the dub is broken", and the viewer would not be sent back to the sub.
-      if (foundServers && !servers.some(s => s.type === type)) continue;
-      servers.push({
-        name: `Kiwi Stream (${type})`,
-        sourceId: `kiwi::${dataMal}::${epNumStr}::${dataTimestamp}::${type}`,
-        type,
-      });
-    }
-  }
-
-  if (foundServers) cacheSet(key, servers, 'stream');
+  if (servers.length) cacheSet(key, servers, 'stream');
   return servers;
 }
 
@@ -447,127 +427,6 @@ async function parseM3u8Subtitles(m3u8Url: string, referer: string): Promise<Ani
   } catch {
     return [];
   }
-}
-
-// The mapper's documented shape is `{ [server]: { sub: { url } } }`, but live
-// responses have been observed nesting the actual code one level deeper under
-// `download` (e.g. `{ sub: { download: { url } } }` or keyed by quality under
-// `download`). This checks the direct shape first, then probes one level into
-// `download` for anything that looks like a server code.
-function extractServerCode(entry: any): string | null {
-  if (!entry || typeof entry !== 'object') return null;
-  if (typeof entry.url === 'string') return entry.url;
-
-  const nested = entry.download;
-  if (nested) {
-    if (typeof nested === 'string') return nested;
-    if (typeof nested === 'object') {
-      if (typeof nested.url === 'string') return nested.url;
-      for (const v of Object.values(nested)) {
-        if (typeof v === 'string') return v;
-        if (v && typeof v === 'object' && typeof (v as any).url === 'string') return (v as any).url;
-      }
-    }
-  }
-  return null;
-}
-
-// A real anikoto `data-link-id` server code is a short opaque token, never a
-// full URL. The mapper's `download` field, by contrast, IS a full URL (a
-// download-shortlink), and feeding that into `/ajax/server?get=` is a
-// category error — anikoto correctly 400s it. This distinguishes the two.
-function looksLikeServerCode(s: string): boolean {
-  return typeof s === 'string' && s.length > 0 && !/^https?:\/\//i.test(s);
-}
-
-// ── Kiwi Mapper ──────────────────────────────────────────────
-async function resolveKiwi(malId: string, epNum: string, timestamp: string, type: 'sub' | 'dub'): Promise<AnikotoStream | null> {
-  for (const mapperBase of KIWI_MAPPER_URLS) {
-    try {
-      const mapperUrl = `${mapperBase}/${encodeURIComponent(malId)}/${encodeURIComponent(epNum)}/${encodeURIComponent(timestamp)}`;
-      const { data } = await axios.get(mapperUrl, {
-        headers: { ...DEFAULT_HEADERS, Referer: BASE + '/', Origin: BASE },
-        timeout: 8000,
-      });
-      if (!data || typeof data !== 'object') {
-        log(`kiwi: ${mapperBase} returned non-object`, data);
-        continue;
-      }
-
-      let serverCode: string | null = null;
-      let directUrl: string | null = null;
-      for (const key of Object.keys(data)) {
-        if (key === 'status') continue;
-        const entry = data[key]?.[type];
-        if (!entry) continue;
-        // Always logged (full depth) — even on success — so the exact live
-        // shape is on record without needing another guess-and-redeploy loop.
-        log(`kiwi: entry for ${key}.${type}`, entry);
-
-        if (typeof entry.url === 'string') {
-          if (looksLikeServerCode(entry.url)) {
-            serverCode = entry.url;
-            break;
-          }
-          directUrl = directUrl ?? entry.url;
-        }
-        if (!serverCode) {
-          const fromDownload = extractServerCode(entry);
-          if (fromDownload && looksLikeServerCode(fromDownload)) {
-            serverCode = fromDownload;
-            break;
-          } else if (fromDownload) {
-            directUrl = directUrl ?? fromDownload;
-          }
-        }
-      }
-
-      // Path A: a real anikoto server code — resolve through /ajax/server?get=
-      if (serverCode) {
-        const serverRes = await ajax.get('/ajax/server', { params: { get: serverCode } });
-        let embedUrl: string | null = serverRes.data?.result?.url ?? null;
-        if (!embedUrl) {
-          log('kiwi: /ajax/server?get= returned no url for server code', { serverCode, response: serverRes.data });
-        } else {
-          if (embedUrl.includes('#')) {
-            try {
-              embedUrl = Buffer.from(embedUrl.split('#')[1], 'base64').toString('utf-8');
-            } catch (err) {
-              log('kiwi: base64 decode of embedUrl fragment failed', errInfo(err));
-            }
-          }
-          const referer = 'https://kwik.cx2.mewcdn.online/';
-          const subtitles = await parseM3u8Subtitles(embedUrl, referer);
-          log(`kiwi: resolved via ${mapperBase} (server-code path)`, { embedUrl });
-          return { embedUrl, m3u8: embedUrl, referer, subtitles, serverName: 'Kiwi Stream', type: 'hls' };
-        }
-      }
-
-      // Path B: no valid server code, but a direct URL was found (e.g. the
-      // `download` shortlink) — run it through the normal extractor chain in
-      // case it happens to resolve to a known megacloud/megaplay host.
-      if (directUrl) {
-        log('kiwi: no valid server code, trying direct link through extractor chain', { directUrl });
-        const resolved = await resolveAnikotoEmbed(directUrl, 'Kiwi Stream').catch((err) => {
-          log('kiwi: direct link resolution threw', errInfo(err));
-          return null;
-        });
-        if (resolved) {
-          log(`kiwi: resolved via ${mapperBase} (direct-link path)`, { directUrl, m3u8: resolved.m3u8 });
-          return resolved;
-        }
-        log('kiwi: direct link did not resolve via any known extractor', { directUrl });
-      }
-
-      if (!serverCode && !directUrl) {
-        log(`kiwi: ${mapperBase} had no usable "${type}" entry at all`, data);
-      }
-    } catch (err) {
-      log(`kiwi: ${mapperBase} threw`, errInfo(err));
-    }
-  }
-  log('kiwi: all mapper mirrors failed');
-  return null;
 }
 
 // ── Vidstream / VidPlay (domain2_url + save_data.php pattern) ──
@@ -1074,18 +933,6 @@ async function resolveAnikotoEmbed(embedUrl: string, serverName: string, fresh =
 
 export async function getAnikotoEmbedUrl(sourceId: string, fresh = false): Promise<AnikotoStream | null> {
   const parts = sourceId.split('::');
-
-  if (parts[0] === 'kiwi') {
-    const [, malId, epNum, timestamp, type] = parts;
-    if (!malId || !epNum || !timestamp) {
-      log('getAnikotoEmbedUrl: malformed kiwi sourceId', sourceId);
-      return null;
-    }
-    return resolveKiwi(malId, epNum, timestamp, (type as 'sub' | 'dub') || 'sub').catch((err) => {
-      log('getAnikotoEmbedUrl: resolveKiwi threw unexpectedly', errInfo(err));
-      return null;
-    });
-  }
 
   const [slug, epNumStr, , linkId, svId, encodedName] = parts;
   if (!slug || !linkId) {

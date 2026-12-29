@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gql } from './anilist.js';
+import { savedStream } from './library.js';
 import { showData } from './show-data.js';
 import { withProviders, providerWatch } from './stream-providers.js';
 import { rest as restSite } from './site-limit.js';
@@ -517,7 +518,7 @@ async function continuedSeasonPart(media, own) {
   }
   const offset = continuedSeasonOffset(media, prequel, entry?.episodes);
   if (offset < 0) return null;
-  return { slug: entry.slug, offset, episodes: entry.episodes.slice(offset).map((e, i) => ({ num: i + 1, title: e.title })) };
+  return { slug: entry.slug, offset, episodes: entry.episodes.slice(offset).map((e, i) => ({ num: i + 1, title: e.title, dub: e.dub })) };
 }
 
 /** Resolve a numbered special whose absent MAL id would otherwise trust any upstream title match. */
@@ -687,7 +688,7 @@ async function buildPlan(anilistId) {
       } else {
         offset = Math.max(0, Number(target.num) - 1);
         const source = episodes.find(e => Number(e.num) === Number(target.num));
-        episodes = [{ num: 1, title: source?.title || target.title || '' }];
+        episodes = [{ num: 1, title: source?.title || target.title || '', dub: source?.dub }];
       }
     }
     if (episodes) {
@@ -799,6 +800,7 @@ async function partEpisodes(anilistId, plan) {
       num: n,
       title: said(s?.title) || said(l?.title) || strip(s?.title || '') || `Episode ${n}`,
       thumb: l?.thumbnail || s?.thumbnail || '',
+      ...(s?.dub === undefined ? {} : { dub: s.dub }), // the site's own word, where it gives one
     });
   }
   return { episodes: out, offset };
@@ -1169,6 +1171,17 @@ function episodeFlags(anilistId) {
   return job;
 }
 
+// What went wrong with the last few streams, for a problem report.
+const failures = [];
+export const recentFailures = () => failures.slice();
+function noteFailure(q, { status, body }) {
+  let error = '';
+  try { error = JSON.parse(body).error; } catch { /* not JSON */ }
+  const ask = ['anilistId', 'ep', 'type', 'dubLang'].map(k => q.get(k)).filter(Boolean).join(' ');
+  failures.push(`${new Date().toISOString().slice(11, 19)} ${ask}: ${status} ${String(error || '').slice(0, 160)}`);
+  if (failures.length > 5) failures.shift();
+}
+
 export async function proxyJson(req, res, rest, search) {
   if (rest === '/episode-flags') {
     const id = new URLSearchParams(search || '').get('anilistId');
@@ -1194,7 +1207,12 @@ export async function proxyJson(req, res, rest, search) {
   const q = new URLSearchParams(search || '');
   const fresh = q.get('fresh') === '1';
   q.delete('fresh');
+  // An episode saved on this device plays from its file, unless that file just failed to play.
+  const online = fresh || q.has('avoidServer') || q.get('saved') === '0';
+  q.delete('saved');
   if (q.get('type') === 'dub') q.set('dubLang', normalizeDubLang(q.get('dubLang')));
+  const local = rest === '/watch' && !online && await savedStream(q);
+  if (local) return sendJson(res, 200, JSON.stringify(local));
   if (cacheable) q.sort();
   search = String(q) ? `?${q}` : '';
   const key = `${rest}${search}`;
@@ -1247,10 +1265,12 @@ export async function proxyJson(req, res, rest, search) {
     // and names the site that is out of reach when there is one.
     if (rest === '/watch') {
       const late = await timedOut('The streaming sources took too long to answer from this network.');
+      noteFailure(q, late);
       return sendJson(res, late.status, late.body);
     }
     return sendJson(res, 503, OFFLINE);
   }
+  if (rest === '/watch' && r.status !== 200) noteFailure(q, r);
   sendJson(res, r.status, r.body, retryHeaders(r));
 }
 

@@ -10,6 +10,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = dirname(fileURLToPath(import.meta.url));
+// Where the app may write. On an iPhone the project itself is read-only.
+const home = process.env.KOMA_HOME || join(root, '..');
 process.chdir(root);
 
 // The phone app and the television app can be installed side by side, and
@@ -38,7 +40,7 @@ try {
   // Android's interface API is more reliable than Node's on televisions that
   // mask MAC addresses. Only the temporary pairing/room doors use these LAN
   // addresses; the Koma site itself remains on loopback.
-  const addresses = JSON.parse(readFileSync(join(root, '..', 'lan-addresses.json'), 'utf8'));
+  const addresses = JSON.parse(readFileSync(join(home, 'lan-addresses.json'), 'utf8'));
   if (Array.isArray(addresses)) process.env.KOMA_LAN_ADDRESSES = JSON.stringify(addresses);
 } catch { /* desktop-style interface discovery remains available */ }
 // A new loopback key belongs to this process only.
@@ -48,14 +50,14 @@ process.env.ALLOWED_ORIGINS = 'http://127.0.0.1:' + site;
 // no catalogue server on the device, so those seeds are the answer and must
 // not expire into blank or stale-updated badges.
 process.env.KOMA_OFFLINE = '1';
-process.env.KOMA_DATA_DIR = join(root, '..', 'data');
+process.env.KOMA_DATA_DIR = join(home, 'data');
 mkdirSync(process.env.KOMA_DATA_DIR, { recursive: true });
 
 // The television flavor writes its application key into private app storage
 // before starting Node. The phone has no such file and keeps the personal-key
 // flow. A viewer-supplied key still takes precedence in the subtitle server.
 try {
-  const config = JSON.parse(readFileSync(join(root, '..', 'opensubtitles.json'), 'utf8'));
+  const config = JSON.parse(readFileSync(join(home, 'opensubtitles.json'), 'utf8'));
   if (typeof config.apiKey === 'string' && config.apiKey.trim()) {
     process.env.KOMA_OPENSUBTITLES_API_KEY = config.apiKey.trim();
   }
@@ -66,5 +68,5 @@ process.env.PORT = String(api);
 await import('./anivault/dist/server.js');
 process.env.PORT = String(site);
 await import('./koma/server.js');
-writeFileSync(join(root, '..', 'koma-site.port'), String(site));
+writeFileSync(join(home, 'koma-site.port'), String(site));
 

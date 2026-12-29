@@ -39,7 +39,7 @@ test('an episode arrives as one file, and a broken one never looks finished', as
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   t.after(() => { globalThis.fetch = realFetch; server.close(); server.closeAllConnections(); });
   const at = part => `http://127.0.0.1:${server.address().port}/api/download/${part}?anilistId=1&ep=2&type=sub`;
-  assert.deepEqual(await (await fetch(at('info'))).json(), { name: 'Show - Episode 2 (Sub).ts', subtitles: null });
+  assert.deepEqual(await (await fetch(at('info'))).json(), { name: 'Show - Episode 2 (Sub).ts', subtitles: null, saved: { anilistId: '1', ep: '2', type: 'sub', dubLang: '' } });
   const file = await fetch(at('video'));
   assert.match(file.headers.get('content-disposition'), /filename="Show - Episode 2 \(Sub\)\.ts"/);
   assert.equal(await file.text(), '?1?2?3?4');

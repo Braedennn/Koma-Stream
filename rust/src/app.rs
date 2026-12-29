@@ -76,6 +76,7 @@ pub enum Route {
     Manga,
     Schedule,
     Library,
+    Downloads,
     Stats,
     Anime(i64),
     AnimeTab(i64, String),
@@ -108,6 +109,7 @@ impl Route {
             Self::Manga => "/manga".into(),
             Self::Schedule => "/schedule".into(),
             Self::Library => "/list".into(),
+            Self::Downloads => "/downloads".into(),
             Self::Stats => "/stats".into(),
             Self::Anime(id) => format!("/anime/{id}"),
             Self::AnimeTab(id, tab) => format!("/anime/{id}?tab={tab}"),
@@ -390,7 +392,7 @@ fn Shell() -> Element {
                 Route::Anime(_) | Route::AnimeTab(_, _) => "anime",
                 Route::Latest => "latest",
                 Route::Schedule => "schedule",
-                Route::Library => "library",
+                Route::Library | Route::Downloads => "library",
                 Route::Stats => "stats",
                 Route::Home => "home",
             }
@@ -548,6 +550,7 @@ fn render_route(route: Route) -> Element {
         Route::Latest => rsx! { views::Latest {} },
         Route::Schedule => rsx! { views::Schedule {} },
         Route::Library => rsx! { views::Library {} },
+        Route::Downloads => rsx! { views::Downloads {} },
         Route::Stats => rsx! { views::Stats {} },
         Route::Anime(id) => rsx! { views::AnimeDetails { key: "anime-{id}", id } },
         Route::AnimeTab(id, tab) => {

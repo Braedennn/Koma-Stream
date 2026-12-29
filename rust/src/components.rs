@@ -87,6 +87,7 @@ pub fn Navigation() -> Element {
                 NavLink { route: Route::Schedule, label: "Schedule", active: matches!(route, Route::Schedule) }
                 NavLink { route: Route::Browse(BrowseOptions::trending()), label: "Trending", active: browse_active(&route, true) }
                 NavLink { route: Route::Library, label: "Library", count, active: matches!(route, Route::Library) }
+                if cfg!(windows) { NavLink { route: Route::Downloads, label: "Downloads", active: matches!(route, Route::Downloads) } }
                 NavLink { route: Route::Stats, label: "Stats", active: matches!(route, Route::Stats) }
             }
             form { class: "search", role: "search", action: if manga { "/manga" } else { "/browse" }, autocomplete: "off", aria_label: search_label,
@@ -390,6 +391,7 @@ pub fn MenuDialog() -> Element {
                 MenuLink { route: Route::Schedule, icon: "calendar", label: "Schedule", active: matches!(route, Route::Schedule) }
                 MenuLink { route: Route::Browse(BrowseOptions::trending()), icon: "fire", label: "Trending", active: browse_active(&route, true) }
                 MenuLink { route: Route::Library, icon: "bookmark", label: "Library", active: matches!(route, Route::Library) }
+                if cfg!(windows) { MenuLink { route: Route::Downloads, icon: "download", label: "Downloads", active: matches!(route, Route::Downloads) } }
                 MenuLink { route: Route::Stats, icon: "chart", label: "Stats", active: matches!(route, Route::Stats) }
             }
         }

@@ -528,9 +528,10 @@ export const switchHTML = (id, label, checked) =>
  * the lists the sites keep run through the whole season.
  */
 /** "Filler" or "Recap" beside an episode. `flags` is what episodeFlags() answered, or nothing yet. */
-export const episodeTag = (flags, n) => {
+/** What the viewer wants to know before picking an episode: filler, a recap, dubbed. */
+export const episodeTag = (flags, { n, dub }) => {
   const tag = flags?.filler.has(n) ? 'Filler' : flags?.recap.has(n) ? 'Recap' : '';
-  return tag && `<em class="ep-kind">${tag}</em>`;
+  return [tag, dub && 'Dub'].filter(Boolean).map(t => `<em class="ep-kind">${t}</em>`).join('');
 };
 
 export function episodeIndex(a, schedule, sourceEps = [], offset = 0) {
@@ -591,7 +592,7 @@ export function episodeIndex(a, schedule, sourceEps = [], offset = 0) {
     const title = xt || st || (a.format === 'MOVIE' && total === 1 ? 'Feature' : '');
     return {
       n, title,
-      thumb: x?.thumb || s?.thumbnail, url: s?.url, site: s?.site, at: dates.get(n), later: n > aired,
+      thumb: x?.thumb || s?.thumbnail, url: s?.url, site: s?.site, at: dates.get(n), later: n > aired, dub: x?.dub === true,
     };
   });
 }

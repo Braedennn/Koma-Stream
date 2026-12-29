@@ -36,6 +36,7 @@
     <a href="/schedule">Schedule</a>
     <a href="/browse?sort=TRENDING_DESC">Trending</a>
     <a href="/list">Library <span class="count" data-count hidden></span></a>
+    <a href="/downloads" data-downloads-link hidden>Downloads</a>
     <a href="/stats">Stats</a>
   </nav>
   <form class="search" role="search" action="/browse" autocomplete="off">
@@ -75,6 +76,8 @@
 
 <dialog class="modal menu-sheet" id="menu" aria-label="Menu">
   <nav class="menu-nav" aria-label="Main">
+    <button type="button" id="menu-back" hidden>
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Back</button>
     <a href="/">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5L12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg>Home</a>
     <a href="/browse">
@@ -89,6 +92,8 @@
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c4 0 7-2.7 7-6.5 0-3.4-2.4-5.6-4-7.5-.4 2-1.5 3.2-2.7 3.7C12.6 7.6 11 5 8.5 3c.3 3-3.5 5.5-3.5 10.5C5 18.3 8 21 12 21z"/></svg>Trending</a>
     <a href="/list">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"/></svg>Library<span class="count" data-count hidden></span></a>
+    <a href="/downloads" data-downloads-link hidden>
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>Downloads</a>
     <a href="/stats">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16M7 16V9m5 7V5m5 11v-4"/></svg>Stats</a>
   </nav>
@@ -259,6 +264,8 @@
         <button type="button" role="radio" data-set-dub="it" aria-checked="false">Italian</button>
         <button type="button" role="radio" data-set-dub="ru" aria-checked="false">Russian</button>
         <button type="button" role="radio" data-set-dub="hi" aria-checked="false">Hindi</button>
+        <button type="button" role="radio" data-set-dub="ta" aria-checked="false">Tamil</button>
+        <button type="button" role="radio" data-set-dub="te" aria-checked="false">Telugu</button>
       </div>
     </section>
 
@@ -365,6 +372,14 @@
         <button class="btn btn-ghost btn-sm" type="button" data-diagnose>Check</button>
       </label>
       <div class="diag" data-diagnose-out hidden></div>
+    </section>
+
+    <section class="settings-group">
+      <h3>Help</h3>
+      <div class="settings-row">
+        <span>Tell Koma’s developer about a problem</span>
+        <button class="btn btn-ghost btn-sm" type="button" data-report>Report</button>
+      </div>
     </section>
 
     <section class="settings-group" data-data-section>

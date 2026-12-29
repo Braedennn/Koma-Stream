@@ -7,6 +7,7 @@
 import { $, $$, esc, toast } from './ui.js';
 import { captionStyle, ccLangPref, getPref, pictureMode, setPref, skipSeconds } from './player.js';
 import { getAudioPref, getDubLanguage, setAudioPref, setDubLanguage } from './streaming.js';
+import { openReport, sendReport } from './report.js';
 import { previewsOn, setPreviewsOn } from './preview.js';
 import { motionAllowed, motionOn, setMotion } from './motion.js';
 import { account, activeProviderLabel, nextAccount, signOut, switchAccount } from './account.js';
@@ -127,9 +128,8 @@ function paint() {
   if (accountOut) accountOut.hidden = !user;
   // the app-only group is pointless in a plain browser
   $$('[data-app-only]', dlg).forEach(g => { g.hidden = !window.koma; });
-  // The tray belongs to the desktop app: an Android app has no tray to keep
-  // playing in, so the switch is not offered there.
-  $$('[data-desktop-only]', dlg).forEach(el => { el.hidden = !!window.KomaAndroid; });
+  // Only an app with a tray to keep playing in offers the switch.
+  $$('[data-desktop-only]', dlg).forEach(el => { el.hidden = !window.koma?.tray; });
   // The television has no file to write a backup to, and no way to pick one
   // to restore: the whole data section is for the desktop app.
   $$('[data-data-section]', dlg).forEach(el => { el.hidden = document.documentElement.classList.contains('tv'); });
@@ -260,6 +260,7 @@ export function initSettings({ onTheme, onAudio } = {}) {
       restoreBackup();
       return;
     }
+    if (e.target.closest('[data-report]')) { openReport({}, sendReport); return; }
     const diagnose = e.target.closest('[data-diagnose]');
     if (diagnose) {
       runDiagnose();

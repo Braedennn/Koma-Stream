@@ -3,8 +3,9 @@ import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import anilist from './api/anilist.mjs';
 import myanimelist from './api/myanimelist.mjs';
+import report from './api/report.mjs';
 
-const routes = { '/api/anilist': anilist, '/api/myanimelist': myanimelist };
+const routes = { '/api/anilist': anilist, '/api/myanimelist': myanimelist, '/api/report': report };
 
 export function createExchangeServer() {
   return createServer({ requestTimeout: 20000 }, async (req, res) => {
@@ -21,7 +22,7 @@ export function createExchangeServer() {
           body += chunk;
           if (body.length > 32768) return res.status(413).json({ error: 'Request too large' });
         }
-        req.body = Object.fromEntries(new URLSearchParams(body));
+        req.body = req.headers['content-type']?.startsWith('application/json') ? JSON.parse(body) : Object.fromEntries(new URLSearchParams(body));
       }
       await exchange(req, res);
     } catch {

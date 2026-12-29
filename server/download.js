@@ -6,6 +6,7 @@
 // touching the picture or sound; the few that can't be stay a .ts file.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
+import { rememberSkips } from './library.js';
 import { showData } from './show-data.js';
 import { canRepack, Mp4 } from './mp4.js';
 import { audioLanguageName, audioTracks, normalizeDubLang } from './audio-lang.js';
@@ -103,7 +104,7 @@ export async function download(req, res, part, query) {
   let counted = false;
   try {
     // Exactly the player's request, so an episode that is playing is answered at once.
-    const ask = new URLSearchParams({ source: 'anikoto', anilistId: id, ep, type, fallback: 'animeheaven', ...(type === 'dub' ? { dubLang } : {}) });
+    const ask = new URLSearchParams({ source: 'anikoto', anilistId: id, ep, type, fallback: 'animeheaven', saved: '0', ...(type === 'dub' ? { dubLang } : {}) });
     const answer = await fetch(`${own}/api/stream/watch?${ask}`, { signal: stop.signal, headers: { 'x-koma-deadline': '60000' } });
     const stream = await answer.json().catch(() => ({}));
     if (!answer.ok) return json(answer.status, { error: stream.error || 'No stream was found for this episode.' });
@@ -137,7 +138,12 @@ export async function download(req, res, part, query) {
         list = together(video, await read(new URL(sound.uri, url).href));
       }
     }
-    if (part === 'info') return json(200, { name: `${name}.${ext}`, subtitles: subtitle?.url ? `${name}.srt` : null });
+    if (part === 'info') {
+      const heard = type === 'dub' ? normalizeDubLang(stream.dubLang) : '';
+      rememberSkips(id, ep, type, heard, stream);
+      // `saved` is what the app hands back, with the files, once they are written.
+      return json(200, { name: `${name}.${ext}`, subtitles: subtitle?.url ? `${name}.srt` : null, saved: { anilistId: id, ep, type, dubLang: heard } });
+    }
 
     if (running >= AT_ONCE) return json(503, { error: 'Two episodes are downloading already. Try again when one is done.' }, { 'Retry-After': '60' });
     running++; counted = true;

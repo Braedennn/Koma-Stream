@@ -10,12 +10,17 @@ The deployed endpoints are:
 ```
 https://koma-anilist-auth.vercel.app/api/anilist
 https://koma-anilist-auth.vercel.app/api/myanimelist
+https://koma-anilist-auth.vercel.app/api/report
 ```
 
 `GET` reports the configured client ID and callback so a release preflight can
 verify the deployment. `POST` accepts the same form body Koma sends:
 `grant_type`, `client_id`, `redirect_uri` and `code`. MyAnimeList also takes the
 PKCE `code_verifier`, and `grant_type=refresh_token` to renew a session.
+
+`/api/report` takes the app's problem reports and posts them to a Discord channel.
+The webhook address stays on the server, because anyone who has it can post to the
+channel. `GET` says whether it is set up.
 
 ## Deploy on Vercel
 
@@ -24,7 +29,8 @@ PKCE `code_verifier`, and `grant_type=refresh_token` to renew a session.
    - `KOMA_ANILIST_CLIENT_ID` — the public AniList client ID
    - `KOMA_ANILIST_CLIENT_SECRET` — the private application secret
    - `KOMA_MAL_CLIENT_ID` and `KOMA_MAL_CLIENT_SECRET` — the same for MyAnimeList
-3. Deploy. The routes are `/api/anilist` and `/api/myanimelist`.
+   - `KOMA_DISCORD_WEBHOOK` — the webhook of the channel problem reports go to
+3. Deploy. The routes are `/api/anilist`, `/api/myanimelist` and `/api/report`.
 
 `server.mjs` is a loopback test server with the same handler:
 

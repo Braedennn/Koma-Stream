@@ -1,0 +1,59 @@
+# The Xcode project is generated from this file: xcodegen --spec ios/project.yml
+name: Koma
+options:
+  bundleIdPrefix: app.koma
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  Koma:
+    type: application
+    platform: iOS
+    sources:
+      - Koma
+      - path: build/nodejs-project
+        type: folder
+        buildPhase: resources
+      - path: build/splash.html
+        buildPhase: resources
+    dependencies:
+      - framework: build/NodeMobile.xcframework
+        embed: true
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: Koma
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # Sound goes on in the background, and so does the video a TV fetches.
+        UIBackgroundModes: [audio]
+        # Saved episodes show up in the Files app.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        # The app serves itself from 127.0.0.1 over HTTP.
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+        NSLocalNetworkUsageDescription: Koma looks for your TV on this Wi-Fi and plays episodes on it.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.koma.stream
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: Koma/Bridge.h
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_BITCODE: NO
+    scheme:
+      testTargets: [KomaTry]
+  # Swipes and taps in the simulator, for ios/try.sh.
+  KomaTry:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Try]
+    dependencies:
+      - target: Koma
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"

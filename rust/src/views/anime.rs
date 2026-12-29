@@ -1275,7 +1275,7 @@ fn EpisodeCard(
             }
             div { class: "ep-body",
                 b { {episode.display_title()} }
-                small { if let Some(tag) = tag { em { class: "ep-kind", {tag} } } {date} }
+                small { if let Some(tag) = tag { em { class: "ep-kind", {tag} } } if episode.dub { em { class: "ep-kind", "Dub" } } {date} }
             }
         }
     }

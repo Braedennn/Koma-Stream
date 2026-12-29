@@ -1,0 +1,47 @@
+name: Linux app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [linux-test]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: bash linux/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Koma-Linux
+          path: |
+            linux/build/out/*.AppImage
+            linux/build/out/*.deb
+      - name: Try the AppImage
+        run: timeout 300 xvfb-run -s "-screen 0 1440x900x24" node linux/try.mjs "$(ls "$PWD"/linux/build/out/*.AppImage)" linux/build/pictures/appimage
+      - name: Try the deb
+        if: always()
+        run: |
+          sudo apt-get install -y ./linux/build/out/*.deb >/dev/null
+          timeout 300 xvfb-run -s "-screen 0 1440x900x24" node linux/try.mjs koma-stream linux/build/pictures/deb
+      - name: Try the AppImage on Arch Linux
+        if: always()
+        run: |
+          docker run --rm --init --shm-size 1g -v "$PWD:/koma" archlinux:latest bash -c '
+            pacman -Syu --noconfirm --needed nodejs gtk3 nss alsa-lib libxss mesa xorg-server-xvfb xorg-xauth procps-ng ttf-dejavu >/dev/null 2>&1
+            useradd -m viewer && cp /koma/linux/build/out/*.AppImage /home/viewer/Koma.AppImage && cp /koma/linux/try.mjs /home/viewer/
+            su viewer -c "cd && export APPIMAGE_EXTRACT_AND_RUN=1 && timeout 300 xvfb-run -a -s \"-screen 0 1440x900x24\" node try.mjs ./Koma.AppImage pictures"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: linux/build/pictures

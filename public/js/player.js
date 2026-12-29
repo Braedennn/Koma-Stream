@@ -201,6 +201,7 @@ export class Player {
       <div class="kp-error" hidden>
         <h3>Playback trouble</h3><p></p>
         <button class="btn btn-primary btn-sm" type="button" data-retry>${icon('reload')}Try again</button>
+        <button class="btn btn-ghost btn-sm" type="button" data-report>${icon('alert')}Report a problem</button>
       </div>
       <button class="kp-skipbtn" type="button" hidden></button>
       <div class="kp-nextcard" hidden></div>
@@ -477,7 +478,7 @@ export class Player {
     clearTimeout(this.state.nextTimer); clearInterval(this.state.nextCountdown);
     Object.assign(this.state, {
       ep, type, dubLang, dubLangs, intro: intro || null, outro: outro || null, hasNext, hasPrev,
-      started: false, introJumped: false, outroJumped: false, heuristicOffered: false, nextShown: false, nextCancelled: false, retryCount: 0,
+      casting: false, started: false, introJumped: false, outroJumped: false, heuristicOffered: false, nextShown: false, nextCancelled: false, retryCount: 0,
       fatal: 0, refreshed: false, advancing: false,
     });
 
@@ -562,6 +563,7 @@ export class Player {
       for (const event of [Hls.Events.SUBTITLE_TRACKS_UPDATED, Hls.Events.SUBTITLE_TRACK_SWITCH, Hls.Events.SUBTITLE_TRACK_LOADED]) {
         this.hls.on(event, () => this.applyCC());
       }
+      this.night.follow(this.hls);
       this.hls.loadSource(src);
       this.hls.attachMedia(v);
     } else if (mode === 'hls' && v.canPlayType('application/vnd.apple.mpegurl')) {
@@ -1003,6 +1005,7 @@ export class Player {
   }
 
   saveProgressNow() {
+    if (this.state.casting) return; // the TV has the playhead, not this video
     if (this.state.advancing) return; // mid-transition: the old video's timestamps must not poison the next episode's resume slot
     if (this.state.started && Number.isFinite(this.video.currentTime)) this.hooks.onProgress?.(this.video.currentTime, this.video.duration);
   }

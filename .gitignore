@@ -26,6 +26,11 @@ __pycache__/
 /android/app/build/
 /android/app/.cxx/
 /android/local.properties
+/ios/build/
+/linux/build/
+/linux/splash.html
+/linux/icon.png
+/ios/*.xcodeproj/
 *.apk
 /Koma-Setup.exe
 

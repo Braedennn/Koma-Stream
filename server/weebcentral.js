@@ -1,7 +1,8 @@
 // Hosted English chapters for MangaDex titles whose own feed has no readable
 // pages. Public Koma IDs identify the manga and chapter; upstream URLs stay here.
 const ORIGIN = 'https://weebcentral.com';
-const IMAGE_HOSTS = new Set(['hot.planeptune.us', 'official.lowee.us']);
+// It spreads chapters over several servers of these three domains, and adds new ones.
+const IMAGE_HOSTS = /\.(?:planeptune|lowee|lastation)\.us$/;
 const USER_AGENT = 'Koma/1.10.2 (https://github.com/Braedennn/Koma-Stream)';
 const ULID = '[0-9A-HJKMNP-TV-Z]{26}';
 const SOURCE_ID = new RegExp(`^${ULID}$`, 'i');
@@ -173,7 +174,7 @@ async function pageUrls(sourceId) {
     if (!/^Page\s+\d+$/i.test(image.alt || '')) continue;
     let url;
     try { url = new URL(image.src || ''); } catch { throw problem('The chapter service returned an invalid page address.', 502); }
-    if (url.protocol !== 'https:' || !IMAGE_HOSTS.has(url.hostname) || url.username || url.password) {
+    if (url.protocol !== 'https:' || !IMAGE_HOSTS.test(url.hostname) || url.username || url.password) {
       throw problem('The chapter service returned an untrusted page server.', 502);
     }
     urls.push(url);

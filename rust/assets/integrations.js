@@ -19,7 +19,9 @@ const streamWatch = ({anilistId, ep, type}) => new Promise(resolve => {
   dioxus.send({event:'preview',serial:key,id:anilistId,episode:ep,audio:type});
 });
 /* CAPTIONS */
+/* DUBS */
 /* ICONS */
+/* REPORT */
 /* PREVIEWS */
 const rooms = (() => {
   /* ROOM */
@@ -77,6 +79,11 @@ document.addEventListener('click',e=>{
   const button=e.target.closest('button');
   if(button && live){const target=live.querySelector(button.matches('.kp-x')?'.card-x':'.quick');stopPreviews();target?.click();}
 },true);
+function tell(text,id,episode){
+  if(window.Notification?.permission!=='granted'){toast(text);return;}
+  const notification=new Notification('Koma',{body:text});
+  notification.onclick=()=>{window.focus();dioxus.send({event:'watch',id,episode});};
+}
 window.komaFeatures={
   openRoom:rooms.open,
   preview(key,data){requests.get(key)?.(data);requests.delete(key);},
@@ -96,11 +103,14 @@ window.komaFeatures={
     const now=Date.now()/1000, key='koma.alert.'+id;
     if(at>now || now-at>1500 || Number(localStorage.getItem(key))>=at)return;
     localStorage.setItem(key,String(at));
-    const text=`${title} · Episode ${episode} just aired`;
-    if(window.Notification?.permission!=='granted'){toast(text);return;}
-    const notification=new Notification('Koma',{body:text});
-    notification.onclick=()=>{window.focus();dioxus.send({event:'watch',id,episode});};
-  }
+    tell(`${title} · Episode ${episode} just aired`,id,episode);
+  },
+  report(about){openReport(about,report=>new Promise((resolve,reject)=>{
+    const key=++serial;
+    requests.set(key,error=>error?reject(new Error(error)):resolve());
+    dioxus.send({event:'report',serial:key,report});
+  }));},
+  dubs(ids){checkDubs(ids,'koma.dubs',({id,episode,title})=>tell(`${title} · Episode ${episode} is now dubbed`,id,episode)).catch(()=>{});}
 };
 dioxus.send({event:'ready'});
 await dioxus.recv();

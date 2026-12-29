@@ -23,6 +23,8 @@ static OPEN: GlobalSignal<bool> = Signal::global(|| false);
 static JOB: GlobalSignal<Option<(Vec<u32>, usize, String)>> = Signal::global(|| None);
 static STOP: GlobalSignal<bool> = Signal::global(|| false);
 static OUTCOME: GlobalSignal<String> = Signal::global(String::new);
+/// The audio a saved episode opens with, whatever the viewer usually prefers.
+pub static PLAY_AS: GlobalSignal<Option<String>> = Signal::global(|| None);
 
 /// What the Download button says.
 pub fn label() -> String {
@@ -232,9 +234,17 @@ async fn save(context: AppContext, offer: &Offer, episode: u32, folder: Option<&
         return Ok(None);
     }
     // Players load subtitles by themselves when they carry the video's name. The video is good without them.
+    let mut files = vec![target.clone()];
     if info["subtitles"].is_string() {
-        let _ = fetch(context, "subtitles", &query, &target.with_extension("srt")).await;
+        let subtitles = target.with_extension("srt");
+        if fetch(context, "subtitles", &query, &subtitles).await.is_ok_and(|done| done) {
+            files.push(subtitles);
+        }
     }
+    // Puts it on the Downloads page. The file is good without it.
+    let mut entry = info["saved"].clone();
+    entry["files"] = files.iter().map(|file| file.display().to_string()).collect::<Vec<_>>().into();
+    let _ = context.api.post("/api/downloads", &entry).await;
     Ok(Some(target.display().to_string()))
 }
 

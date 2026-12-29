@@ -343,7 +343,7 @@ async function episodes(panel, a, alive) {
             ${seen.has(e.n) ? `<span class="ep-seen" aria-label="Watched">${icon('check')}</span>` : ''}
             <span class="play-hint">${icon('play')}</span>
           </div>
-          <div class="ep-body"><b>${esc(e.title || `Episode ${e.n}`)}</b><small>${episodeTag(flags, e.n)}${e.n === nextUp ? 'Up next · ' : ''}${e.at ? esc(when(e.at)) : e.later ? 'Not aired yet' : 'Available'}</small></div>
+          <div class="ep-body"><b>${esc(e.title || `Episode ${e.n}`)}</b><small>${episodeTag(flags, e)}${e.n === nextUp ? 'Up next · ' : ''}${e.at ? esc(when(e.at)) : e.later ? 'Not aired yet' : 'Available'}</small></div>
         </a>`).join('');
     };
 

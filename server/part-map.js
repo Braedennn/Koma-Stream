@@ -200,6 +200,7 @@ export async function anikotoEpisodes(animeId, slug) {
       num,
       title: entities(chunk.match(/title="([^"]*)"/)?.[1] || `Episode ${num}`),
       mal: Number(chunk.match(/data-mal="(\d*)"/)?.[1] || 0),
+      dub: { 0: false, 1: true }[chunk.match(/data-dub="(\d)"/)?.[1]],
     });
   }
   // An empty read is the site saying nothing, not an answer: it is not kept.

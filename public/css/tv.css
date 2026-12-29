@@ -188,7 +188,8 @@ html.tv [data-continue-rail] .card-tv-info {
   bottom: 0;
   z-index: 3;
 }
-html.tv [data-continue-rail] .card-tv-info .card-title { position: static; }
+/* The gap below the name is a margin: a clamped name shows its next line through padding. */
+html.tv [data-continue-rail] .card-tv-info .card-title { position: static; padding-bottom: 0; margin-bottom: 34px; }
 html.tv [data-continue-rail] .card-tv-detail { display: none; }
 html.tv [data-continue-rail] .card:is(:focus-within, .tv-focus) .card-tv-detail {
   display: block;
@@ -201,7 +202,7 @@ html.tv [data-continue-rail] .card:is(:focus-within, .tv-focus) .card-tv-detail 
 }
 html.tv [data-continue-rail] .card-tv-detail > span { display: block; }
 html.tv [data-continue-rail] .card-tv-detail > span + span { margin-top: 2px; }
-html.tv [data-continue-rail] .card:is(:focus-within, .tv-focus) .card-title { padding: 12px 15px 4px; }
+html.tv [data-continue-rail] .card:is(:focus-within, .tv-focus) .card-title { padding: 12px 15px 0; margin-bottom: 4px; }
 html.tv [data-continue-rail] .card:is(:focus-within, .tv-focus) .card-meta { display: none; }
 html.tv [data-continue-rail] .card:is(:focus-within, .tv-focus) .poster-wrap::after {
   background: linear-gradient(0deg, rgba(5, 6, 10, .98) 0%, rgba(5, 6, 10, .72) 42%, transparent 72%);

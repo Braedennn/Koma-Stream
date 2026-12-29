@@ -191,6 +191,7 @@
           }
           else v.dispatchEvent(new Event('error'));
         });
+        nightAudio.follow(hls);
         hls.loadSource(options.src);
         hls.attachMedia(v);
       } else if (v.canPlayType('application/vnd.apple.mpegurl')) v.src = options.src;

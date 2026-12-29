@@ -32,7 +32,7 @@ fn page(path: &str) -> bool {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        ["" | "browse" | "manga" | "schedule" | "list" | "join" | "stats"] => true,
+        ["" | "browse" | "manga" | "schedule" | "list" | "join" | "stats" | "latest" | "downloads"] => true,
         ["anime" | "watch", id] => id.parse::<u64>().is_ok(),
         ["read" | "manga", id] => {
             !id.is_empty()
@@ -64,9 +64,7 @@ fn ready(port: i32) -> bool {
         .is_some_and(|body| body["app"] == "koma")
 }
 
-// Resolve once with both providers inside one deadline. The service validates
-// the season, audio, manifest and first segment before returning a link.
-fn watch(mut url: Url) -> Option<Response> {
+fn with_defaults(mut url: Url) -> Option<Url> {
     let mut args: std::collections::BTreeMap<String, String> =
         url.query_pairs().into_owned().collect();
     for key in ["anilistId", "ep"] {
@@ -76,9 +74,16 @@ fn watch(mut url: Url) -> Option<Response> {
         args.insert("fallback".into(), "animeheaven".into());
     }
     if args.get("type").is_some_and(|s| s == "dub") {
-        args.insert("dubLang".into(), "en".into());
+        args.entry("dubLang".into()).or_insert_with(|| "en".into());
     }
     url.query_pairs_mut().clear().extend_pairs(args);
+    Some(url)
+}
+
+// Resolve once with both providers inside one deadline. The service validates
+// the season, audio, manifest and first segment before returning a link.
+fn watch(url: Url) -> Option<Response> {
+    let url = with_defaults(url)?;
     let res = match API
         .get(url.as_str())
         .set("x-koma-deadline", "60000")
@@ -260,6 +265,7 @@ mod tests {
         for (path, tv) in [
             ("watch/42", true),
             ("manga", false),
+            ("downloads", false),
             ("auth/anilist", true),
             ("", false),
         ] {
@@ -286,6 +292,16 @@ mod tests {
         ] {
             assert!(route(address, 4180, false).is_none());
         }
+    }
+    #[test]
+    fn chosen_dub_language_is_kept() {
+        let ask = |query: &str| {
+            let url = format!("http://127.0.0.1:4180/api/stream/watch?anilistId=1&ep=2&{query}");
+            with_defaults(Url::parse(&url).unwrap()).unwrap().to_string()
+        };
+        assert!(ask("type=dub&dubLang=hi").contains("dubLang=hi"));
+        assert!(ask("type=dub").contains("dubLang=en"));
+        assert!(!ask("type=sub").contains("dubLang"));
     }
     #[test]
     fn tv_keyboard() {

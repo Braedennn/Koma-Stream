@@ -1402,6 +1402,7 @@ const playerOverlay = () => {
     p.el?.resumeStart,
     p.el?.bigPlay,
     p.el?.error?.querySelector('[data-retry]'),
+    p.el?.error?.querySelector('[data-report]'),
     p.el?.skip,
     p.el?.next?.querySelector('.kp-next-go'),
     p.el?.next?.querySelector('.kp-next-cancel'),

@@ -14,6 +14,7 @@ import { schedule } from './views/schedule.js';
 import { latest } from './views/latest.js';
 import { list } from './views/list.js';
 import { stats } from './views/stats.js';
+import { downloads } from './views/downloads.js';
 import { notFound } from './views/notfound.js';
 import { initAudioBadges } from './streaming.js';
 import { abandon, applyMotion, arrive, initMotion, isLitePhone, motionAllowed, swapView } from './motion.js';
@@ -80,6 +81,8 @@ if (window.KomaAndroid) {
     });
     window.koma.data = { save: pick, read: () => pick() };
   }
+}
+if (window.koma) {
   const fine = document.querySelector('.fine');
   if (fine) fine.textContent = fine.textContent.replace('in this browser', 'on this device');
 }
@@ -107,6 +110,9 @@ addEventListener('dragstart', e => e.preventDefault());
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => e.preventDefault());
 
+// A browser keeps its downloads to itself, so only the app has a page for them.
+if ((window.KomaAndroid?.download && !window.KomaAndroid.isTv?.()) || window.koma?.download) document.querySelectorAll('[data-downloads-link]').forEach(a => { a.hidden = false; });
+
 const routes = [
   [/^\/$/, home],
   [/^\/anime\/(\d+)\/?$/, anime],
@@ -119,6 +125,7 @@ const routes = [
   [/^\/latest\/?$/, latest],
   [/^\/list\/?$/, list],
   [/^\/stats\/?$/, stats],
+  [/^\/downloads\/?$/, downloads],
   [/^\/auth\/(anilist|myanimelist)\/?$/, authAccount],
   [/^\/join\/?$/, joinView],
 ];
@@ -515,6 +522,7 @@ const header = $('#top');
    them in a drawer instead. */
 const menuBtn = $('#menu-btn');
 const menuDlg = $('#menu');
+const menuBack = $('#menu-back');
 
 function closeMenu() {
   if (menuDlg?.open) menuDlg.close();
@@ -522,6 +530,8 @@ function closeMenu() {
 if (menuBtn && menuDlg) {
   menuBtn.addEventListener('click', () => {
     if (menuDlg.open) { closeMenu(); return; }
+    // An iPhone has no back button, and its back swipe opens this menu.
+    if (menuBack) menuBack.hidden = !window.KomaAndroid?.ios || history.length < 2;
     menuDlg.showModal();
     menuBtn.setAttribute('aria-expanded', 'true');
   });
@@ -531,6 +541,35 @@ if (menuBtn && menuDlg) {
   menuDlg.addEventListener('click', e => {
     if (e.target === menuDlg || e.target.closest('a[href]')) closeMenu();
   });
+  menuBack?.addEventListener('click', () => { closeMenu(); history.back(); });
+}
+
+/* On a phone a swipe from the left edge opens the menu too. Android asks for
+   it here when its own back swipe took the touch. */
+let swiped = 0;
+window.__komaMenu = () => {
+  if (menuDlg?.open && Date.now() - swiped < 3000) return true; // the page was first to see this swipe
+  if (tv || !menuBtn?.getClientRects().length || window.komaPlayer?.isFullscreen || $('dialog[open]')) return false;
+  menuBtn.click();
+  swiped = Date.now();
+  return true;
+};
+if (window.KomaAndroid && !tv) {
+  let from = null, opened = false;
+  const options = { capture: true, passive: true };
+  addEventListener('touchstart', e => {
+    const { clientX: x, clientY: y } = e.touches[0];
+    opened = false;
+    from = e.touches.length === 1 && x < 30 && !e.target.closest('input, .kp-scrub') ? { x, y } : null;
+  }, options);
+  addEventListener('touchmove', e => {
+    if (!from) return;
+    const x = e.touches[0].clientX - from.x, y = Math.abs(e.touches[0].clientY - from.y);
+    if (y > 30 && y > x) from = null; // scrolling
+    else if (x > 50) { from = null; opened = window.__komaMenu(); }
+  }, options);
+  // The manga reader would turn a page on the same swipe.
+  addEventListener('touchend', e => { if (opened) e.stopPropagation(); }, options);
 }
 
 /* The shell asks before it leaves the page: whatever is open takes the back
@@ -544,7 +583,7 @@ window.__komaBack = () => {
   if (open) { open.close('cancel'); return true; }
   const select = document.querySelector('.select.open');
   if (select) { select._close?.(true); return true; }
-  return false;
+  return Boolean(window.komaPlayer?.exitFullscreen());
 };
 
 /* ---------- light / dark ---------- */

@@ -907,7 +907,8 @@ html.fs-video #app > div { animation: none; transform: none; }
 }
 .menu-sheet::backdrop { background: rgba(0, 0, 0, .6); }
 .menu-nav { display: grid; gap: 2px; padding: 18px 14px; }
-.menu-nav a {
+.menu-nav button { border: 0; background: none; font-family: inherit; text-align: left; cursor: pointer; }
+.menu-nav a, .menu-nav button {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -918,7 +919,7 @@ html.fs-video #app > div { animation: none; transform: none; }
   font-size: 15px;
   text-decoration: none;
 }
-.menu-nav a .i { width: 20px; height: 20px; flex: none; }
+.menu-nav .i { width: 20px; height: 20px; flex: none; }
 .menu-nav a:hover { background: var(--bg-2); color: var(--text); }
 .menu-nav a[aria-current="page"] { background: var(--bg-2); color: var(--text); }
 .menu-nav .count { margin-left: auto; }
@@ -1312,6 +1313,24 @@ html.tv .kp-cues > div > span { font-size: calc(var(--cc-size, 18px) * 1.5 * var
 .kplayer.idle .kp-top, .kplayer.idle .kp-bottom, .kplayer.idle .kp-skipbtn, .kplayer.idle .kp-nextcard { opacity: 0; pointer-events: none; }
 .kp-top, .kp-bottom, .kp-skipbtn, .kp-nextcard { transition: opacity .2s var(--ease); }
 
+/* playing on a television */
+.kp-casting::after { content: attr(data-tv); position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 20px; text-align: center; background: #0b0b0d; color: #fff; font-weight: 600; }
+/* the bar has the controls now */
+.kp-casting :is(.kp-skipbtn, .kp-menu) { display: none; }
+#cast-bar { position: fixed; z-index: 80; inset: auto 0 0; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--bg-1); border-top: 1px solid var(--line-2); }
+#cast-bar > div { display: flex; align-items: center; gap: 10px; max-width: 720px; margin: 0 auto; }
+.cast-what a { flex: 1; min-width: 0; text-decoration: none; }
+.cast-what :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.cast-what small { color: var(--text-3); font-size: 12px; }
+.cast-row { margin-top: 6px !important; }
+.cast-row input { flex: 1; min-width: 0; accent-color: var(--text); }
+.cast-row span { color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.cast-row .icon-btn { font-size: 12px; font-weight: 650; }
+.casting body { padding-bottom: 112px; }
+.casting .toast { bottom: 124px; }
+.cast-list { display: grid; gap: 8px; margin: 12px 0; }
+.cast-list .btn { justify-content: flex-start; }
+
 /* start screen */
 .kp-start { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; }
 .kp-start-bg { position: absolute; inset: 0; background-size: cover; background-position: center 22%; filter: brightness(.35) saturate(1.1); }
@@ -1342,6 +1361,21 @@ html.tv .kp-cues > div > span { font-size: calc(var(--cc-size, 18px) * 1.5 * var
 .kp-busy-note { color: rgba(255, 255, 255, .72); font-size: 13px; text-shadow: 0 1px 5px rgba(0, 0, 0, .7); }
 @keyframes kspin { to { transform: rotate(360deg); } }
 .kp-error { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(7, 8, 12, .88); }
+#report textarea { width: 100%; margin: 6px 0; padding: 12px 14px; resize: vertical; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--bg-2); color: var(--text); font: inherit; font-size: 14px; }
+.dl-show { display: flex; gap: 18px; padding: 18px 0; border-top: 1px solid var(--line); }
+.dl-show > img { width: 92px; height: 130px; flex: none; border-radius: var(--r); object-fit: cover; background: var(--bg-3); }
+.dl-show > div { flex: 1; min-width: 0; }
+.dl-show h2 { margin-bottom: 8px; font-size: 17px; }
+.dl-show a { text-decoration: none; }
+.dl-show ul { list-style: none; margin: 0; padding: 0; }
+.dl-show li { display: flex; align-items: center; gap: 8px; }
+.dl-show li > :is(a, div) { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: var(--r); }
+.dl-show li > a:hover { background: var(--bg-2); }
+.dl-show li b, .dl-show li small { display: block; }
+.dl-show li small { color: var(--text-3); }
+@media (max-width: 600px) { .dl-show > img { width: 60px; height: 85px; } }
+/* Koma is trying again by itself: nothing to report yet. */
+.kp-error [data-retry][hidden] + [data-report] { display: none; }
 .kp-error h3 { font-size: 18px; }
 .kp-error p { max-width: 52ch; color: rgba(255, 255, 255, .7); font-size: 13.5px; }
 
@@ -1820,6 +1854,11 @@ html.tv .kp-cues > div > span { font-size: calc(var(--cc-size, 18px) * 1.5 * var
    Fullscreen keeps the whole window and overlays the controls on the picture,
    in either orientation. */
 html.fs-video, html.fs-video body { overflow: hidden; }
+/* Sideways, the front camera is next to the controls. */
+@media (orientation: landscape) {
+  html.fs-video:not(.tv) .kp-top { padding-left: calc(20px + env(safe-area-inset-left, 0px)); padding-right: calc(20px + env(safe-area-inset-right, 0px)); }
+  html.fs-video:not(.tv) .kp-bottom { padding-left: calc(16px + env(safe-area-inset-left, 0px)); padding-right: calc(16px + env(safe-area-inset-right, 0px)); }
+}
 @media (max-width: 560px) {
   .kplayer:fullscreen, .kplayer.fs-video { display: block; height: 100vh; }
   .kplayer:fullscreen video, .kplayer.fs-video video {

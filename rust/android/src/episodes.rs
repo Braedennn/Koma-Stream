@@ -107,7 +107,7 @@ pub fn index(data: &Value) -> Option<Value> {
         let label = [title(x),title(s)].into_iter().find(|s|!s.is_empty())
             .unwrap_or(if movie && total==1 {"Feature"}else{""});
         let thumb = x["thumb"].as_str().filter(|t|!t.is_empty()).or_else(||s["thumbnail"].as_str());
-        json!({"n":n,"title":label,"thumb":thumb,"url":s["url"],"site":s["site"],"at":dates.get(&n),"later":n>aired})
+        json!({"n":n,"title":label,"thumb":thumb,"url":s["url"],"site":s["site"],"at":dates.get(&n),"later":n>aired,"dub":x["dub"]==true})
     }).collect();
     Some(Value::Array(rows))
 }
@@ -117,10 +117,11 @@ mod tests {
     use super::*;
     #[test]
     fn merged_season_keeps_offset_and_limit() {
-        let rows=index(&json!({"show":{"episodes":2,"streamingEpisodes":[{"title":"Episode 13 - Start"},{"title":"Episode 14: End"}]},"source":[{"num":1,"title":"Untitled"},{"num":2,"title":"Finale"}],"offset":12})).unwrap();
+        let rows=index(&json!({"show":{"episodes":2,"streamingEpisodes":[{"title":"Episode 13 - Start"},{"title":"Episode 14: End"}]},"source":[{"num":1,"title":"Untitled"},{"num":2,"title":"Finale","dub":true}],"offset":12})).unwrap();
         assert_eq!(rows.as_array().unwrap().len(), 2);
         assert_eq!(rows[0]["title"], "Start");
         assert_eq!(rows[1]["title"], "Finale");
+        assert_eq!((&rows[0]["dub"], &rows[1]["dub"]), (&json!(false), &json!(true)));
     }
     #[test]
     fn specials_and_airing_dates() {

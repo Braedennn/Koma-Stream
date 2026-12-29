@@ -147,6 +147,12 @@ pub fn SettingsDialog() -> Element {
                         if !cfg!(target_os = "android") { p { class: "settings-note", "data-desktop-only": true, "Shows what you are watching on your Discord profile while Koma is open. Requires the Discord desktop app." } }
                         Diagnostics {}
                     }
+                    section { class: "settings-group",
+                        h3 { "Help" }
+                        div { class: "settings-row", span { "Tell Koma’s developer about a problem" }
+                            button { class: "btn btn-ghost btn-sm", r#type: "button", onclick: move |_| crate::integrations::open_report(serde_json::json!({})), "Report" }
+                        }
+                    }
                     if cfg!(windows) {
                         section { class: "settings-group",
                             h3 { "Updates" }

@@ -1,0 +1,33 @@
+{
+  "name": "koma-stream",
+  "productName": "Koma",
+  "version": "0.0.0",
+  "description": "Watch anime, read manga and track every episode",
+  "homepage": "https://github.com/Braedennn/Koma-Stream",
+  "author": "TotallyNoire",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "app.koma.stream",
+    "directories": { "output": "build/out" },
+    "files": ["main.mjs", "preload.cjs", "splash.html", "icon.png"],
+    "extraResources": [{ "from": "build/nodejs-project", "to": "nodejs-project", "filter": ["**/*"] }],
+    "electronLanguages": ["en-US"],
+    "toolsets": { "appimage": "1.0.3" },
+    "linux": {
+      "target": ["AppImage", "deb"],
+      "executableName": "koma-stream",
+      "icon": "icon.png",
+      "category": "AudioVideo",
+      "maintainer": "TotallyNoire <TotallyNoire@users.noreply.github.com>",
+      "artifactName": "Koma-${version}-linux.${ext}",
+      "publish": null
+    }
+  }
+}

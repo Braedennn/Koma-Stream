@@ -2,12 +2,14 @@
 // Episode and audio changes swap the stream in place — the player element is
 // never torn down between episodes, so fullscreen and playback carry over.
 import { api, airingSchedule, episodeFlags, seasonChain, sourceEpisodes } from '../api.js';
-import { nextPlayable, sleepStops } from '../autoplay.js';
+import { nextPlayable, sleepStops, upNext } from '../autoplay.js';
 import { addToList, readProgress, setWatched, watchedSet, writeProgress, journalEpisode, showInContinue } from '../store.js';
 import { $, $$, big, card, episodeIndex, episodeTag, esc, icon, img, initRails, listBtn, name, plain, row, setTitle, toast, when, ytId } from '../ui.js';
 import { Player, ccLangPref, ensureHls, getPref, setPref } from '../player.js';
 import { streamWatch, getAudioPref, getDubLanguage, setAudioPref, setDubLanguage, initAudioBadges, audioCounts, dubLanguageName, normalizeDubLang } from '../streaming.js';
+import { canCast, castFrom, openCast } from '../cast.js';
 import { openDownloads, paintDownload } from '../download.js';
+import { openReport, sendReport } from '../report.js';
 import { openSubtitleSearch } from '../subtitles.js';
 import { nextPart } from '../franchise.js';
 import { clearEpisodeContext, setEpisodeContext, stopPreviews } from '../preview.js';
@@ -103,6 +105,7 @@ export async function watch(root, { params: [id], query, alive }) {
         <div class="pb-right">
           <button class="btn btn-ghost btn-sm" type="button" data-room-open title="Watch together — share what you are watching">${icon('users')}<span class="lbl" data-room-label>Watch together</span></button>
           ${document.documentElement.classList.contains('tv') ? '' : `<button class="btn btn-ghost btn-sm" type="button" data-download title="Save episodes as video files">${icon('download')}<span class="lbl">Download</span></button>`}
+          ${canCast() ? `<button class="btn btn-ghost btn-sm" type="button" data-cast title="Play on a TV with Google Cast">${icon('tv')}<span class="lbl">Cast to TV</span></button>` : ''}
           <button class="btn btn-ghost btn-sm btn-toggle" type="button" data-pref="autoNext" aria-label="Autoplay next episode" title="Play the next episode when this one ends">${icon('next')}<span class="lbl">Autoplay</span><span class="tg" aria-hidden="true"></span></button>
           <button class="btn btn-ghost btn-sm btn-toggle" type="button" data-pref="skipIntro" aria-label="Skip intro" title="Jump past openings automatically">${icon('skip')}<span class="lbl">Skip</span><span>Intro</span><span class="tg" aria-hidden="true"></span></button>
           <button class="btn btn-ghost btn-sm btn-toggle" type="button" data-pref="skipOutro" aria-label="Skip outro" title="Jump past endings automatically">${icon('skip')}<span class="lbl">Skip</span><span>Outro</span><span class="tg" aria-hidden="true"></span></button>
@@ -254,7 +257,7 @@ export async function watch(root, { params: [id], query, alive }) {
 
   const drawerHTML = () => `<div class="kp-ep-scroll">${list.map(e => `
     <button type="button" class="kp-ep-item${e === ep ? ' on' : ''}${e.later ? ' later' : ''}" data-ep="${e.n}">
-      <b>${e.n}</b><span>${episodeTag(flags, e.n)}${esc(e.title || `Episode ${e.n}`)}</span>${watchedSet(a.id).has(e.n) ? icon('check') : ''}
+      <b>${e.n}</b><span>${episodeTag(flags, e)}${esc(e.title || `Episode ${e.n}`)}</span>${watchedSet(a.id).has(e.n) ? icon('check') : ''}
     </button>`).join('')}</div>`;
 
   const hooks = {
@@ -265,6 +268,10 @@ export async function watch(root, { params: [id], query, alive }) {
       const next = nextEp();
       writeProgress(a.id, next && next.n > n + 1 ? { ep: next.n, t: 0, dur: 0, at: Date.now() } : null);
     },
+    // For a television: it goes on while this page sleeps.
+    onGoTo: n => gotoEpisode(n),
+    upNext: () => ({ id: a.id, type: typeForNextEpisode(), dubLang, cc: getPref('cc'), ccLang: ccLangPref(),
+      episodes: getPref('autoNext') ? upNext(list, ep, skipped, sleepAt).map(e => ({ ep: e.n, poster: e.thumb || a.bannerImage || big(a) })) : [] }),
     sleepTimer: () => ({ at: sleepAt, episodes: aired.filter(e => e === ep || (e.n > ep.n && !skipped(e.n))).map(e => e.n) }),
     onSleep: n => { sleepAt = n; },
     onAudio: t => switchAudio(t),
@@ -389,6 +396,7 @@ export async function watch(root, { params: [id], query, alive }) {
     player = new Player(shell, hooks);
     // The remote-control layer drives the player through this handle.
     window.komaPlayer = player;
+    castFrom(player, () => a.id);
     // On a television the audio switch lives in the band under the picture,
     // not on the picture: the controls that belong to the video stay on it.
     if (isTv()) $('.pb-right', root)?.append(player.el.audio);
@@ -713,7 +721,7 @@ export async function watch(root, { params: [id], query, alive }) {
     const pct = aired.length ? Math.min(100, seen.size / aired.length * 100) : 0;
     const ol = $('.ep-list', root);
     const current = list.map(e => `<li class="ep-item${e.later ? ' later' : ''}"${e === ep ? ' aria-current="true"' : ''} data-n="${e.n}" data-t="${esc((e.title || '').toLowerCase())}"${e.later ? '' : ` data-ep-preview="${e.n}" data-ep-thumb="${esc(e.thumb || '')}"`}>
-      <a href="/watch/${a.id}?ep=${e.n}"><span class="no">${e.n}</span><span><b>${esc(e.title || `Episode ${e.n}`)}</b>${e.at || episodeTag(flags, e.n) ? `<small>${episodeTag(flags, e.n)}${e.at ? esc(when(e.at)) : ''}</small>` : ''}</span></a>
+      <a href="/watch/${a.id}?ep=${e.n}"><span class="no">${e.n}</span><span><b>${esc(e.title || `Episode ${e.n}`)}</b>${e.at || episodeTag(flags, e) ? `<small>${episodeTag(flags, e)}${e.at ? esc(when(e.at)) : ''}</small>` : ''}</span></a>
       <button class="check" type="button" data-seen="${e.n}" aria-pressed="${seen.has(e.n)}" aria-label="Episode ${e.n} watched"${e.later ? ' disabled' : ''}>${icon('check')}</button>
     </li>`).join('');
     ol.innerHTML = current;
@@ -764,6 +772,15 @@ export async function watch(root, { params: [id], query, alive }) {
   root.addEventListener('click', e => {
     const roomBtn = e.target.closest('[data-room-open]');
     if (roomBtn) { openRoomDialog(); return; }
+
+    if (e.target.closest('[data-report]')) {
+      const box = e.target.closest('.kp-error');
+      openReport({ title: name(a), id: a.id, episode: ep?.n, audio: type === 'dub' ? `Dub (${dubLang})` : 'Sub',
+        error: `${$('h3', box).textContent}: ${$('p', box).textContent}` }, sendReport);
+      return;
+    }
+
+    if (e.target.closest('[data-cast]')) { openCast(); return; }
 
     if (e.target.closest('[data-download]')) {
       if (playable(ep)) openDownloads({ anilistId: a.id, ep: ep.n, type, dubLang, episodes: aired.map(e => e.n) });

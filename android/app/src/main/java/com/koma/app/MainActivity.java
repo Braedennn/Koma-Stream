@@ -4,7 +4,9 @@ import android.app.Activity;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
@@ -13,10 +15,13 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.speech.RecognizerIntent;
 import android.util.Log;
+import android.view.DisplayCutout;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -187,10 +192,21 @@ public class MainActivity extends Activity {
     rootLayout.addView(webView, new FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     if (!BuildConfig.IS_TV) rootLayout.setOnApplyWindowInsetsListener((view, insets) -> {
-      // The page starts below the status bar, and fills the screen in fullscreen video.
+      // The page stays clear of the status bar and the front camera, and fills
+      // the screen in fullscreen video.
       boolean r = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R;
-      int top = r ? insets.getInsets(WindowInsets.Type.statusBars()).top : insets.getSystemWindowInsetTop();
-      view.setPadding(0, immersive ? 0 : top, 0, 0);
+      int left = 0, top, right = 0;
+      if (r) {
+        int edges = WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout();
+        Insets sides = insets.getInsets(edges | WindowInsets.Type.navigationBars());
+        left = sides.left; top = insets.getInsets(edges).top; right = sides.right;
+      } else {
+        top = insets.getSystemWindowInsetTop();
+        DisplayCutout camera = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? insets.getDisplayCutout() : null;
+        if (camera != null) { left = camera.getSafeInsetLeft(); right = camera.getSafeInsetRight(); }
+      }
+      if (immersive) view.setPadding(0, 0, 0, 0);
+      else view.setPadding(left, top, right, 0);
       // Rotating or a system dialog can bring the bars back over the video.
       if (r && immersive && insets.isVisible(WindowInsets.Type.statusBars())) applyImmersive(true);
       return insets;
@@ -553,8 +569,12 @@ public class MainActivity extends Activity {
     return folder == null ? Long.MAX_VALUE : folder.getUsableSpace();
   }
 
-  private void saveDownload(String url, String name) throws Exception {
-    boolean shared = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
+  /** Android 10 keeps an app from opening its own files in the shared folder, and Koma plays them from there. */
+  private static final boolean SHARED_DOWNLOADS = Build.VERSION.SDK_INT > Build.VERSION_CODES.Q;
+
+  /** Returns where the file ended up: the system may add a number to the name. */
+  private String saveDownload(String url, String name) throws Exception {
+    boolean shared = SHARED_DOWNLOADS;
     Uri entry = null;
     File file = null;
     HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
@@ -594,7 +614,11 @@ public class MainActivity extends Activity {
         ContentValues ready = new ContentValues();
         ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
         getContentResolver().update(entry, ready, null, null);
+        try (android.database.Cursor row = getContentResolver().query(entry, new String[] {MediaStore.MediaColumns.DATA}, null, null, null)) {
+          return row != null && row.moveToFirst() ? row.getString(0) : null;
+        }
       }
+      return file.getPath();
     } catch (Exception e) {
       // Half an episode is no use to anyone, and it takes up space.
       if (entry != null) getContentResolver().delete(entry, null, null);
@@ -637,19 +661,20 @@ public class MainActivity extends Activity {
       new Thread(() -> {
         String event;
         try {
-          JSONArray files = new JSONArray(input);
+          JSONArray files = new JSONArray(input), saved = new JSONArray();
           for (int i = 0; i < files.length(); i++) {
             String path = files.getJSONArray(i).getString(0);
             if (!path.startsWith("/api/download/")) throw new IllegalArgumentException("Unexpected download path");
             try {
-              saveDownload("http://127.0.0.1:" + port + path, new File(files.getJSONArray(i).getString(1)).getName());
+              String place = saveDownload("http://127.0.0.1:" + port + path, new File(files.getJSONArray(i).getString(1)).getName());
+              if (place != null) saved.put(place);
             } catch (Exception e) {
               if (i == 0) throw e; // the video is what was asked for; it is still good without its subtitles
               trace(MainActivity.this, "subtitles not saved: " + e);
             }
           }
-          event = "{\"done\":\"" + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? "Downloads/Koma"
-              : "Android/data/" + getPackageName() + "/files/Download") + "\"}";
+          event = new JSONObject().put("done", SHARED_DOWNLOADS ? "Downloads/Koma" : "Android/data/" + getPackageName() + "/files/Download")
+              .put("files", saved).toString();
         } catch (Exception e) {
           trace(MainActivity.this, "download failed: " + e);
           event = "{\"error\":\"The download stopped. Check your connection, then try again.\",\"full\":" + (freeSpace() < 20_000_000) + "}";
@@ -727,6 +752,17 @@ public class MainActivity extends Activity {
     @JavascriptInterface
     public boolean isTv() {
       return BuildConfig.IS_TV;
+    }
+
+    /** Keeps the phone serving video while a TV plays it. */
+    @JavascriptInterface
+    public void casting(boolean on) {
+      runOnUiThread(() -> {
+        Intent service = new Intent(MainActivity.this, CastService.class);
+        if (!on) stopService(service);
+        else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(service);
+        else startService(service);
+      });
     }
 
     /** Refresh the address for every QR attempt; startup's address may be stale. */
@@ -839,6 +875,9 @@ public class MainActivity extends Activity {
     if (immersive != on) {
       immersive = on;
       rootLayout.requestApplyInsets();
+      // Fullscreen video lies sideways, also with the rotation lock on.
+      if (!BuildConfig.IS_TV) setRequestedOrientation(on
+          ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
     }
     View decor = getWindow().getDecorView();
     if (on) {
@@ -1048,6 +1087,12 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+      super.onPageStarted(view, url, favicon);
+      if (immersive) applyImmersive(false); // the player that asked for the whole screen went with its page
+    }
+
+    @Override
     public void onPageFinished(WebView view, String url) {
       super.onPageFinished(view, url);
       if ("file:///android_asset/splash.html".equals(url)) {
@@ -1104,8 +1149,28 @@ public class MainActivity extends Activity {
     }
   }
 
+  /** Until when a back press counts as a swipe from the left edge, by the latest touch. */
+  private long leftSwipeUntil;
+  private float touchedX;
+
+  @Override
+  public boolean dispatchTouchEvent(MotionEvent event) {
+    int action = event.getActionMasked();
+    float dp = getResources().getDisplayMetrics().density;
+    if (action == MotionEvent.ACTION_DOWN) {
+      touchedX = event.getX();
+      leftSwipeUntil = touchedX < 48 * dp ? Long.MAX_VALUE : 0;
+    } else if (action == MotionEvent.ACTION_UP && leftSwipeUntil != 0) {
+      // Android cancels the touches it takes, but on a slow phone its back press comes after the whole swipe.
+      leftSwipeUntil = event.getX() - touchedX > 24 * dp ? SystemClock.uptimeMillis() + 1500 : 0;
+    }
+    return super.dispatchTouchEvent(event);
+  }
+
   @Override
   public void onBackPressed() {
+    boolean menu = !BuildConfig.IS_TV && SystemClock.uptimeMillis() < leftSwipeUntil;
+    leftSwipeUntil = 0;
     if (updatePrompt != null && updatePrompt.isShowing()) {
       updateManager.defer();
       updatePrompt.dismissAsLater();
@@ -1119,11 +1184,13 @@ public class MainActivity extends Activity {
       return;
     }
     webView.evaluateJavascript(
-        "(function(){try{return !!(window.__komaBack && window.__komaBack());}catch(e){return false;}})()",
+        "(function(){try{return !!((" + menu + " && window.__komaMenu && window.__komaMenu())"
+            + " || (window.__komaBack && window.__komaBack()));}catch(e){return false;}})()",
         value -> {
           if ("true".equals(value)) return;
           if (webView.canGoBack()) webView.goBack();
-          else MainActivity.super.onBackPressed();
+          // Kept in the background, a phone does not start with the splash again.
+          else if (BuildConfig.IS_TV || !moveTaskToBack(false)) MainActivity.super.onBackPressed();
         });
   }
 
@@ -1211,7 +1278,7 @@ public class MainActivity extends Activity {
   protected void onPause() {
     ui.removeCallbacks(checkForUpdates);
     super.onPause();
-    webView.onPause();
+    if (!CastService.running) webView.onPause(); // the controls of the TV run in the page
   }
 
   @Override

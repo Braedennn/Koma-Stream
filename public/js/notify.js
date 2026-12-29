@@ -1,10 +1,13 @@
 // Desktop air notifications: watches the schedule for shows on your list and
-// asks the app shell to toast when a new episode just aired. Clicking the
+// asks the app shell to toast when a new episode just aired, or when one gets
+// a dub and the viewer watches dubs. Clicking the
 // toast opens that episode. In a normal browser tab there's no shell bridge,
 // so this quietly does nothing.
 import { api } from './api.js';
+import { checkDubs } from './dub-alerts.js';
 import { listIds } from './store.js';
 import { profileKey } from './profiles.js';
+import { getAudioPref } from './streaming.js';
 
 const PREF = profileKey('koma.notif');
 const SEEN = profileKey('koma.notif.seen');
@@ -32,6 +35,9 @@ export async function check() {
   if (!notifyPref() || !window.koma?.notify) return;
   const ids = listIds();
   if (!ids.length) return;
+  if (getAudioPref() === 'dub') await checkDubs(ids, profileKey('koma.dubs'), ({ id, episode, title }) => window.koma.notify({
+    title, body: `Episode ${episode} is now dubbed — tap to watch`, url: `/watch/${id}?ep=${episode}`,
+  })).catch(() => {});
   const now = Math.floor(Date.now() / 1000);
   const { schedules } = await api(`/schedule?from=${now - FRESH_S}&to=${now + 60}`);
   const seen = readSeen();

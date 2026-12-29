@@ -59,6 +59,9 @@ const providers = {
   },
 };
 
+/** Problem reports go to the same service that finishes the sign-ins. */
+export const reportUrl = () => (URL.canParse(providers.anilist.exchangeUrl) ? new URL('report', providers.anilist.exchangeUrl).href : '');
+
 export function publicConfig() {
   return {
     anilist: {

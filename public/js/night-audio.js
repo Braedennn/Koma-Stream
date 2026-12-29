@@ -3,6 +3,9 @@
 (() => {
   if (globalThis.KomaNightAudio) return;
   let context; // one for the page: a browser allows only a few
+  // How late the speaker is, in seconds. Kept, so the next episode starts right.
+  let delay = 0;
+  try { delay = Number(localStorage.getItem('koma.sound-delay')) || 0; } catch { /* no storage */ }
 
   globalThis.KomaNightAudio = class {
     /** The effect itself, so a test can run it without a video. */
@@ -26,11 +29,49 @@
       // A running context keeps the sound device, and so the computer, awake.
       video.addEventListener('pause', () => { if (this.source) context.suspend(); });
       video.addEventListener('volumechange', () => this.level());
+      video.addEventListener('playing', () => this.check());
     }
 
     set(on) {
       this.on = Boolean(on);
+      this.detour = this.on || Boolean(this.source);
       this.apply();
+    }
+
+    /** A video waits for its speaker, which is 0.2 s late on some televisions, but
+     *  not for sound that comes through here. So that sound goes into the stream
+     *  earlier by the same amount.
+     *  ponytail: HLS only; a plain MP4 has no separate sound to move. */
+    follow(hls) {
+      this.hls = hls;
+      this.early = this.fixes = 0;
+      this.movable = false;
+      hls.on('hlsBufferCreated', (_, { tracks }) => {
+        this.movable = Boolean(tracks.audio);
+        this.early = this.movable && this.detour ? delay : 0;
+      });
+      // hls.js gives every piece its place in time; a listener would come after that.
+      const trigger = hls.trigger;
+      hls.trigger = (event, data) => {
+        if (event === 'hlsBufferAppending' && data.type === 'audio' && data.offset !== undefined) data.offset -= this.early;
+        return trigger.call(hls, event, data);
+      };
+    }
+
+    /** Once the sound runs: is the speaker as late as was assumed? */
+    check() {
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => {
+        if (!this.movable || this.hls.media !== this.video || this.video.paused) return;
+        this.detour = Boolean(this.source);
+        if (this.source && context.outputLatency > 0) {
+          delay = context.outputLatency;
+          try { localStorage.setItem('koma.sound-delay', delay); } catch { /* no storage */ }
+        }
+        if (Math.abs((this.detour ? delay : 0) - this.early) < 0.05 || this.fixes++ >= 3) return;
+        this.hls.recoverMediaError(); // fills the buffer again, from the same moment
+        this.video.play().catch(() => {});
+      }, 1500);
     }
 
     async apply() {
@@ -49,6 +90,7 @@
         this.before.connect(input);
         output.connect(this.after).connect(context.destination);
         this.level();
+        this.check();
       }
       this.source.disconnect();
       this.source.connect(this.on ? this.before : context.destination);

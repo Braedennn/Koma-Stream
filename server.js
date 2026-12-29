@@ -15,6 +15,9 @@ import { handleRoom, lanAddress, roomInfo, setLanHandler } from './server/room.j
 import * as auth from './server/auth.js';
 import { startPairing, pairingStatus, cancelPairing } from './server/pairing.js';
 import * as subtitles from './server/subtitles.js';
+import { castControl, castNext, castPlay, castStatus, findDevices } from './server/cast.js';
+import { addDownload, listDownloads, removeDownload, savedShow, sendDownload } from './server/library.js';
+import { sendReport } from './server/report.js';
 import { requestMyAnimeList } from './server/myanimelist.js';
 import { browseManga, suggestManga, mangaDetails, mangaChapters, mangaChapter, mangaCover, mangaPage } from './server/manga.js';
 import { initPresence, setPresence, clearPresence, publicStatus, shutdownPresence } from './server/presence.js';
@@ -38,7 +41,7 @@ const TYPES = {
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8',
 };
-const PAGES = /^\/(?:anime\/\d+|watch\/\d+|browse|manga(?:\/[0-9a-f-]{36})?|read\/[A-Za-z0-9_-]{1,80}|latest|schedule|list|stats|auth\/(?:anilist|myanimelist)|join)?\/?$/i;
+const PAGES = /^\/(?:anime\/\d+|watch\/\d+|browse|manga(?:\/[0-9a-f-]{36})?|read\/[A-Za-z0-9_-]{1,80}|latest|schedule|list|stats|downloads|auth\/(?:anilist|myanimelist)|join)?\/?$/i;
 const API = [
   [/^\/api\/home$/, api.home],
   [/^\/api\/genres$/, api.genres],
@@ -254,6 +257,38 @@ async function handle(req, res, { lan = false } = {}) {
       }
       return send(req, res, 404, '{"error":"No such presence endpoint."}', TYPES['.json']);
     }
+    // JSON is required so that no other website can send reports through Koma.
+    if (path === '/api/report') {
+      if (!local) return send(req, res, 403, '{"error":"Reports can only be sent from this device."}', TYPES['.json']);
+      if (req.method !== 'POST') return send(req, res, 405, '{"error":"Use POST."}', TYPES['.json'], { Allow: 'POST' });
+      if (String(req.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
+        return send(req, res, 415, '{"error":"Reports must be JSON."}', TYPES['.json']);
+      }
+      try {
+        return send(req, res, 200, JSON.stringify(await sendReport(await readJson(req), VERSION)), TYPES['.json'], { 'Cache-Control': 'no-store' });
+      } catch (err) {
+        return send(req, res, err.status || 502, JSON.stringify({ error: err.message }), TYPES['.json'], { 'Cache-Control': 'no-store' });
+      }
+    }
+    // The files saved on this device, and its television, are nobody else's business.
+    if (/^\/api\/(?:downloads|cast)(?:\/|$)/.test(path)) {
+      if (!local) return send(req, res, 403, '{"error":"This can only be used on the device itself."}', TYPES['.json']);
+      const [, kind, key] = path.match(/^\/api\/downloads\/(video|subtitles|cover)\/([\w-]{1,40})$/) || [];
+      if (kind && (req.method === 'GET' || req.method === 'HEAD')) return sendDownload(req, res, kind, key);
+      try {
+        const read = req.method === 'GET' && { '/api/downloads': listDownloads, '/api/cast': castStatus, '/api/cast/devices': () => findDevices(url.searchParams.get('from') || '') }[path];
+        if (read) return send(req, res, 200, JSON.stringify(await read()), TYPES['.json'], { 'Cache-Control': 'no-store' });
+        const change = { '/api/downloads': addDownload, '/api/downloads/remove': body => removeDownload(body?.key),
+          '/api/cast/play': body => castPlay(body || {}), '/api/cast/next': body => castNext(body || {}), '/api/cast/control': body => castControl(body || {}) }[path];
+        if (req.method !== 'POST' || !change) return send(req, res, 404, '{"error":"No such endpoint."}', TYPES['.json']);
+        if (String(req.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
+          return send(req, res, 415, '{"error":"Send JSON."}', TYPES['.json']);
+        }
+        return send(req, res, 200, JSON.stringify(await change(await readJson(req))), TYPES['.json'], { 'Cache-Control': 'no-store' });
+      } catch (err) {
+        return send(req, res, err.status || 500, JSON.stringify({ error: err.message }), TYPES['.json'], { 'Cache-Control': 'no-store' });
+      }
+    }
     // Phone pairing has its own temporary server. These loopback routes only
     // create, inspect, or cancel its transaction. The TV finishes the exchange.
     if (path.startsWith('/api/auth/pair/')) {
@@ -386,6 +421,9 @@ async function handle(req, res, { lan = false } = {}) {
       const data = await route[1](url.searchParams, path.match(route[0]).slice(1));
       return send(req, res, 200, JSON.stringify(data), TYPES['.json'], { 'Cache-Control': 'public, max-age=60' });
     } catch (err) {
+      // Without internet, a show with saved episodes still opens.
+      const saved = route[1] === api.anime && savedShow(path.match(route[0])[1]);
+      if (saved) return send(req, res, 200, JSON.stringify(saved), TYPES['.json'], { 'Cache-Control': 'no-store' });
       const status = err.status || 500;
       if (status >= 500) console.error(`[api] ${path}: ${err.message}`);
       return send(req, res, status, JSON.stringify({ error: status === 500 ? 'Something went wrong on the server.' : err.message }), TYPES['.json']);

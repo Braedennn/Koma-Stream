@@ -163,9 +163,9 @@ test('an empty hosted feed recovers exact-title chapters and corrects mislabeled
         <a href="/chapters/${oldest}"><span class="">Chapter 0</span><time datetime="2026-01-01T00:00:00Z"></time></a>`);
       if (requested.pathname === `/chapters/${oldest}/images`) return html(`
         <img src="https://hot.planeptune.us/manga/Solo-Leveling/0000-001.png" alt="Page 1">
-        <img src="https://official.lowee.us/manga/Solo-Leveling/0000-002.png" alt="Page 2">`);
+        <img src="https://scans.lastation.us/manga/Solo-Leveling/0000-002.png" alt="Page 2">`);
     }
-    if (['hot.planeptune.us', 'official.lowee.us'].includes(requested.hostname)) {
+    if (['hot.planeptune.us', 'scans.lastation.us'].includes(requested.hostname)) {
       assert.match(requested.pathname, /^\/manga\/Solo-Leveling\/0000-00[12]\.png$/);
       return new Response(bytes, { status: 200, headers: { 'Content-Type': 'image/png' } });
     }

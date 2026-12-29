@@ -1,0 +1,33 @@
+name: iPhone app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios-test]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: which xcodegen || brew install xcodegen
+      - run: bash ios/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Koma-iPhone
+          path: ios/build/*.ipa
+      - run: bash ios/build.sh simulator && bash ios/try.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: ios/build/pictures

@@ -207,9 +207,10 @@ pub struct Settings {
 }
 
 /// The dub languages the settings offer. The player's menu lists what an episode really has.
-pub const DUB_LANGUAGES: [(&str, &str); 8] = [
+pub const DUB_LANGUAGES: [(&str, &str); 10] = [
     ("en", "English"), ("es", "Spanish"), ("pt", "Portuguese"), ("fr", "French"),
     ("de", "German"), ("it", "Italian"), ("ru", "Russian"), ("hi", "Hindi"),
+    ("ta", "Tamil"), ("te", "Telugu"),
 ];
 
 pub fn dub_language_name(code: &str) -> &str {

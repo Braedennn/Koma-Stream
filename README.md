@@ -1,6 +1,6 @@
 # Koma
 
-A local-first anime and manga app for Windows, Android phones and Android TV.
+A local-first anime and manga app for Windows, Linux, Android phones and Android TV.
 Koma pairs an AniList/MangaDex catalogue and tracking with its own sub/dub
 player, and runs its streaming servers inside the app. One installer per
 platform, no runtime dependencies, no console windows.
@@ -21,14 +21,18 @@ platform, no runtime dependencies, no console windows.
   suggestions
 - MangaDex catalogue with paged or continuous reading and local resume points,
   and a chapter source switch: MangaDex, WeebCentral or Atsumaru
-- Episode downloads as MP4 on Windows and phones: one episode, a few or a whole
+- Episode downloads as MP4 on computers and phones: one episode, a few or a whole
   season, with separate subtitles where the source has them
+- A Downloads page that plays saved episodes without internet
+- Casting from the phone to a TV with Google Cast
+- New dub alerts, and dub markers in the episode list
+- A Report a problem button that sends the error to the developer
 - Weekly airing schedule in your timezone
 - Local library, progress and preferences, with optional two-way AniList or
   MyAnimeList sync
 - Sub and dub episode counts on every card
 - Dub language preference: Spanish, Portuguese, French, German, Italian, Russian
-  or Hindi where an episode has it, English where it does not
+  Hindi, Tamil or Telugu where an episode has it, English where it does not
 - A custom hls.js player with quality, speed, captions, picture-in-picture,
   keyboard shortcuts, auto-skip and autoplay next
 - Latest releases: new episodes from the past week, newest first
@@ -59,11 +63,14 @@ embedded players and picture-in-picture use the original video.
 | Platform | Package | Source |
 | --- | --- | --- |
 | Windows 10/11 x64 | `Koma-Setup.exe` | [`rust/`](rust/README.md) |
+| Linux x64 | `Koma-<version>-linux.AppImage` for any distribution, or `.deb` for Debian, Ubuntu and Mint | [`linux/`](linux/build.sh) |
 | Android phone/tablet | `Koma-<version>-phone.apk` | [`android/`](android/README.md) |
 | Android TV | `Koma-<version>-tv.apk` | [`android/`](android/README.md) |
+| iPhone | `Koma-<version>.ipa`, installed with AltStore or Sideloadly | [`ios/`](ios/build.sh) |
 
-The current release is **1.14.4**. All three apps check GitHub's latest release,
-verify the `sha256:` digest, and ask before installing.
+The current release is **1.15.0**. The Windows and Android apps check GitHub's
+latest release, verify the `sha256:` digest, and ask before installing. The Linux
+app says when there is a new version and opens its download page.
 
 ## Architecture
 
@@ -89,7 +96,9 @@ platform integration.
 | --- | --- |
 | `public/`, `server/`, `server.js` | Shared Koma site and local API |
 | `rust/` | Windows app and shared Rust/JNI core |
+| `linux/` | Linux window (Electron), built by the "Linux app" workflow |
 | `android/` | Android phone and TV shells |
+| `ios/` | iPhone shell, built by the "iPhone app" workflow |
 | `servers/anivault-scraper` | Vendored streaming API |
 | `servers/allanime-api` | Vendored catalogue API |
 | `auth-service/` | AniList authorization-code exchange |
@@ -111,6 +120,9 @@ node tools/stage-runtime.mjs
 # Android phone + TV (JDK 17/21, SDK 34, NDK 26.1.10909125, Gradle 8.7)
 node android/sync-assets.mjs
 gradle -p android assemblePhoneRelease assembleTvRelease
+
+# Linux AppImage + deb (on Linux, Node 22)
+bash linux/build.sh
 ```
 
 For a browser-only development session:

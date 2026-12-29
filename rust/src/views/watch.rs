@@ -18,6 +18,7 @@ pub(crate) struct Episode {
     pub(crate) thumb: Option<String>,
     pub(crate) at: Option<i64>,
     pub(crate) later: bool,
+    pub(crate) dub: bool,
 }
 
 /// Which episodes are filler or a recap, by number.
@@ -147,7 +148,7 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
         }
     });
     // "sub", or "dub-" and the language asked for.
-    let audio = use_signal(|| context.state.peek().saved.settings.audio());
+    let audio = use_signal(|| crate::download::PLAY_AS.write().take().unwrap_or_else(|| context.state.peek().saved.settings.audio()));
     let mut stream_retry = use_signal(|| 0_u32);
     let mut recovery = use_signal(|| None::<StartupRetry>);
     let mut start_position = use_signal(|| 0.0_f64);
@@ -595,6 +596,8 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
         } else {
             format!("Episode {current} · {}", current_info.title)
         };
+    let report_about = json!({ "title": media.name(), "id": anime_id, "episode": current,
+        "audio": if effective_audio == "dub" { format!("Dub ({})", context.state.peek().saved.settings.dub_language) } else { "Sub".into() } });
     let mut episode_line = match media.episodes {
         Some(total) => format!("Episode {current} of {total}"),
         None => format!("Episode {current}"),
@@ -905,9 +908,9 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                             span { class: "kp-busy-note", hidden: !resolving, if resolving { "Looking for a stream…" } }
                         }
                         if let Some(error) = stream_error {
-                            PlayerError { title: "Couldn’t get a stream", message: error.to_string(), retry: stream_retry }
+                            PlayerError { title: "Couldn’t get a stream", message: error.to_string(), retry: stream_retry, about: report_about.clone() }
                         } else if let Some(error) = media_error.read().clone() {
-                            PlayerError { title: "Playback trouble", message: error, retry: stream_retry }
+                            PlayerError { title: "Playback trouble", message: error, retry: stream_retry, about: report_about.clone() }
                         }
                         if skip_intro || skip_outro {
                             button { class: "kp-skipbtn", r#type: "button", "data-act": "skip", onclick: move |_| {
@@ -1060,8 +1063,8 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
                                 a { href: "/watch/{anime_id}?ep={entry.n}", "data-ep-preview":if entry.later || entry.n==current {0}else{entry.n}, "data-ep-thumb":entry.thumb.clone().unwrap_or_default(), onclick: move |event| { event.prevent_default(); trailer_mode.set(false); if !entry.later { change_episode(context, anime_id, current_episode, entry.n, player); } },
                                     span { class: "no", "{entry.n}" }
                                     span { b { {entry.display_title()} },
-                                        if entry.at.is_some() || flags.tag(entry.n).is_some() {
-                                            small { if let Some(tag) = flags.tag(entry.n) { em { class: "ep-kind", {tag} } } if let Some(at) = entry.at { {format_air_date(at)} } }
+                                        if entry.at.is_some() || entry.dub || flags.tag(entry.n).is_some() {
+                                            small { if let Some(tag) = flags.tag(entry.n) { em { class: "ep-kind", {tag} } } if entry.dub { em { class: "ep-kind", "Dub" } } if let Some(at) = entry.at { {format_air_date(at)} } }
                                         }
                                     }
                                 }
@@ -1109,13 +1112,16 @@ impl Episode {
 }
 
 #[component]
-fn PlayerError(title: String, message: String, retry: Signal<u32>) -> Element {
+fn PlayerError(title: String, message: String, retry: Signal<u32>, about: Value) -> Element {
     let mut retry = retry;
+    let mut about = about;
+    about["error"] = format!("{title}: {message}").into();
     rsx! {
         div { class: "kp-error",
             h3 { {title} }
             p { {message} }
             button { class: "btn btn-primary btn-sm", r#type: "button", "data-retry": true, onclick: move |_| { retry += 1; media_command("destroy()"); }, Icon { name: "reload" }, "Try again" }
+            button { class: "btn btn-ghost btn-sm", r#type: "button", onclick: move |_| crate::integrations::open_report(about.clone()), Icon { name: "alert" }, "Report a problem" }
         }
     }
 }
@@ -1615,6 +1621,7 @@ pub(crate) fn episode_index(raw: &Value, media: &Media, schedule: &[Value], sour
                         .or_else(|| entry.get("thumbnail"))
                         .and_then(Value::as_str)
                         .map(ToOwned::to_owned),
+                    entry["dub"] == true,
                 ),
             ))
         })
@@ -1686,6 +1693,7 @@ pub(crate) fn episode_index(raw: &Value, media: &Media, schedule: &[Value], sour
                     .or_else(|| named_entry.and_then(|entry| entry.1.clone())),
                 at: dates.get(&number).copied(),
                 later: number > aired,
+                dub: source_entry.is_some_and(|entry| entry.2),
             }
         })
         .collect()
@@ -1879,10 +1887,11 @@ mod tests {
             ..Media::default()
         };
         let source =
-            json!({ "episodes": [{ "num": 1, "title": "The Beginning", "thumb": "/thumb.jpg" }] });
+            json!({ "episodes": [{ "num": 1, "title": "The Beginning", "thumb": "/thumb.jpg", "dub": true }] });
         let episodes = episode_index(&raw, &media, &[], &source);
         assert_eq!(episodes.len(), 1);
         assert_eq!(episodes[0].display_title(), "The Beginning");
         assert_eq!(episodes[0].thumb.as_deref(), Some("/thumb.jpg"));
+        assert!(episodes[0].dub);
     }
 }
