@@ -7,14 +7,14 @@ import { limited, makeClient, makeAjaxClient } from '../utils/fetch';
 import { cacheGet, cacheSet } from '../utils/cache';
 
 // ══════════════════════════════════════════════════════════════
-// ANIKOTO.NET — HiAnime/Zoro-style clone
+// ANIKOTO — HiAnime/Zoro-style clone
 //   /watch/{slug}              → episode list page
 //   /ajax/episode/list/{id}    → episode list fragment (AJAX fallback)
 //   /ajax/server/list?servers= → server list fragment
 //   /ajax/server?get=&sv=      → resolves a server to its embed URL
 // ══════════════════════════════════════════════════════════════
 
-const BASE = 'https://anikoto.net';
+const BASE = 'https://anikoto.me';
 const http = limited(makeClient(BASE, BASE + '/'), true);
 const ajax = limited(makeAjaxClient(BASE, BASE + '/'), true);
 // The other source is waiting for its turn while this one hangs.

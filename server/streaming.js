@@ -13,7 +13,7 @@ import { gql } from './anilist.js';
 import { savedStream } from './library.js';
 import { showData } from './show-data.js';
 import { withProviders, providerWatch } from './stream-providers.js';
-import { rest as restSite } from './site-limit.js';
+import { addressOf, rest as restSite } from './site-limit.js';
 import { germanDub } from './aniworld.js';
 import { AUDIO_LANG, audioLanguageName, chooseAudio, dubLangs, normalizeDubLang, trackLang } from './audio-lang.js';
 import { anikotoCandidates, anikotoEntry, anikotoEpisodes, findProven, generic, heavenSearch, matchOffset, parseTitle, pickPart, samePart, searchTitle } from './part-map.js';
@@ -592,7 +592,7 @@ const SOURCE_SITES = process.env.KOMA_SOURCE_SITES
     return { group: group || 'catalogue', name: name || host, host: host || name };
   })
   : [
-    { group: 'catalogue', name: 'Anikoto', host: 'anikoto.net' },
+    { group: 'catalogue', name: 'Anikoto', host: 'anikoto.me' },
     { group: 'catalogue', name: 'AnimeHeaven', host: 'animeheaven.me' },
     { group: 'playback', name: 'Megaplay', host: 'megaplay.buzz' },
     { group: 'playback', name: 'Vidwish', host: 'vidwish.live' },
@@ -605,7 +605,7 @@ async function checkSources() {
   if (Date.now() - sourceHealth.at < (sourceHealth.sites.every(s => s.ok) ? 60e3 : 4e3)) return sourceHealth.sites;
   const sites = await Promise.all(SOURCE_SITES.map(async s => {
     try {
-      const r = await fetch(`https://${s.host}/`, {
+      const r = await fetch(`https://${addressOf(s.host)}/`, {
         method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(6000),
         headers: { 'user-agent': UA, accept: 'text/html,*/*' },
       });
@@ -678,7 +678,7 @@ async function buildPlan(anilistId) {
   // that was made without it.
   const resting = anik?.status === 429;
   const down = !anik || anik.status >= 500;
-  if (resting) restSite('anikoto.net', anik.retryAfter);
+  if (resting) restSite('anikoto.me', anik.retryAfter);
   // The episodes AniVault already fetched carry their source number and MAL
   // stamp in their id ("slug::num::ids::mal::timestamp"), so the entry can be
   // checked without fetching the Anikoto page a second time. Only when the

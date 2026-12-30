@@ -74,7 +74,7 @@ const RECHECK_UNSURE_MS = 3 * 1000;
 
 // While Anikoto rests, "not on Anikoto" only means it was not asked. Keeping that
 // answer would hide the show's main source for hours.
-const anikotoResting = () => restLeft('anikoto.net') > 0;
+const anikotoResting = () => restLeft('anikoto.me') > 0;
 
 /** True when the entry has no source that can actually play anything. */
 function hasNoSource(result: SiteIds) {

@@ -21,7 +21,7 @@ type Source = typeof SOURCES[number];
 
 // A failure while the source site is resting says so, with the time left: the
 // episode is not missing, and the player can try again by itself.
-const SITES: Record<string, [string, string]> = { anikoto: ['Anikoto', 'anikoto.net'], animeheaven: ['AnimeHeaven', 'animeheaven.me'] };
+const SITES: Record<string, [string, string]> = { anikoto: ['Anikoto', 'anikoto.me'], animeheaven: ['AnimeHeaven', 'animeheaven.me'] };
 function sourceFailure(res: Response, source: string, status: number, body: object) {
   const [name, host] = SITES[source] || ['', ''];
   const wait = restLeft(host);

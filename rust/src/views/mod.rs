@@ -27,6 +27,6 @@ pub use manga::Manga;
 pub use manga_detail::MangaDetails;
 pub use reader::MangaReader;
 pub use schedule::Schedule;
-pub use settings::SettingsDialog;
+pub use settings::{CaptionGrid, SettingsDialog, caption_look};
 pub use stats::Stats;
 pub use watch::Watch;

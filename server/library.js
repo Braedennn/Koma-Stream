@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { showData } from './show-data.js';
 import { audioLanguageName, normalizeDubLang } from './audio-lang.js';
 import { desktopMediaHeaders } from './provider-media.js';
+import { assToVtt } from './subtitle-file.js';
 
 const root = process.env.KOMA_DATA_DIR?.trim() ? resolve(process.env.KOMA_DATA_DIR.trim()) : fileURLToPath(new URL('../.data/', import.meta.url));
 const FILE = join(root, 'downloads.json');
@@ -46,7 +47,7 @@ export async function addDownload(body) {
   const type = body.type === 'dub' ? 'dub' : 'sub', lang = type === 'dub' ? normalizeDubLang(body.dubLang) : '';
   const [file, subtitles = ''] = Array.isArray(body.files) ? body.files.map(String) : [];
   const fits = (path, kinds) => isAbsolute(path) && kinds.includes(extname(path).toLowerCase());
-  if (!file || !fits(file, ['.mp4', '.ts']) || (subtitles && !fits(subtitles, ['.srt']))) throw wrong('That file is not an episode.');
+  if (!file || !fits(file, ['.mp4', '.ts']) || (subtitles && !fits(subtitles, ['.srt', '.ass']))) throw wrong('That file is not an episode.');
   if (!await sizeOf(file)) throw wrong('That file is not there.', 404);
   const key = keyOf(id, ep, type, lang);
   const media = (await showData(id).catch(() => null))?.Media;
@@ -107,7 +108,7 @@ export async function savedStream(q) {
 
 export const fileOf = key => (Object.hasOwn(shelf.episodes, key) ? shelf.episodes[key].file : '');
 
-const toVtt = srt => `WEBVTT\n\n${srt.replace(/^\uFEFF/, '').replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')}`;
+const toVtt = text => (text.includes('[Script Info]') ? assToVtt(text) : `WEBVTT\n\n${text.replace(/^\uFEFF/, '').replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')}`);
 
 /** Sends a file, or the part of it a player asks for. */
 export async function sendVideo(req, res, file, headers = {}) {

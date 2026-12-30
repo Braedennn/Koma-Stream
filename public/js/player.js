@@ -48,13 +48,13 @@ const customCaptionFont = value => {
   const name = String(value || '').trim().replace(/[\0-\x1f\x7f"\\]/g, '').slice(0, 80);
   return name ? `"${name}", var(--font)` : CC_STYLE.font.sans;
 };
-export const captionStyle = () => ({
-  '--cc-size': ccValue('size', prefs.ccSize),
-  '--cc-font': prefs.ccFont === 'custom' ? customCaptionFont(prefs.ccCustomFont) : ccValue('font', prefs.ccFont),
-  '--cc-color': ccValue('color', prefs.ccColor),
-  '--cc-background': ccValue('background', prefs.ccBackground),
-  '--cc-edge': ccValue('edge', prefs.ccEdge),
-  '--cc-weight': prefs.ccWeight === '700' ? '700' : '500',
+export const captionStyle = (from = prefs) => ({
+  '--cc-size': ccValue('size', from.ccSize),
+  '--cc-font': from.ccFont === 'custom' ? customCaptionFont(from.ccCustomFont) : ccValue('font', from.ccFont),
+  '--cc-color': ccValue('color', from.ccColor),
+  '--cc-background': ccValue('background', from.ccBackground),
+  '--cc-edge': ccValue('edge', from.ccEdge),
+  '--cc-weight': from.ccWeight === '700' ? '700' : '500',
 });
 
 /**

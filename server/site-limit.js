@@ -33,6 +33,32 @@ export function rest(host, retryAfter) {
   site.restUntil = Math.max(site.restUntil, Date.now() + Math.min(seconds, LONGEST_REST_S) * 1000);
 }
 
+// Anikoto's own addresses (its list: anikoto.site), all the same site. A registrar can take
+// one away from one minute to the next, as happened to anikoto.net. The first one also
+// names the site in these limits, whichever address is in use.
+const ANIKOTO = ['anikoto.me', 'anikototv.bz', 'anikototv.se'];
+let inUse = 0;
+export const addressOf = (host) => (host === ANIKOTO[0] ? ANIKOTO[inUse] : host);
+
+/**
+ * Asks a source site. One that says nothing at all is asked once more, on a new
+ * connection and at its next address: that must not cost the viewer the episode.
+ */
+export async function askSite(host, ask) {
+  const started = Date.now(), tries = host === ANIKOTO[0] ? ANIKOTO.length : 2;
+  for (let i = 1; ; i++) {
+    const address = addressOf(host);
+    try {
+      return await ask(address, i === 1 ? 5000 : 8000);
+    } catch (err) {
+      if (err?.response) throw err;
+      // Requests that fail together move on once, not once each.
+      if (host === ANIKOTO[0] && address === ANIKOTO[inUse]) inUse = (inUse + 1) % ANIKOTO.length;
+      if (i >= tries || (i > 1 && Date.now() - started > 5000)) throw err;
+    }
+  }
+}
+
 /** Run `send` when it is this request's turn. `resting(seconds)` makes the error for a site at rest. */
 export async function takeTurn(host, send, resting, gap = GAP_MS) {
   const site = siteOf(host);

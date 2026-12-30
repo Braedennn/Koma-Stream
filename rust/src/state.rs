@@ -203,6 +203,8 @@ pub struct Settings {
     pub picture: String,
     pub subtitle_language: String,
     pub caption_style: BTreeMap<String, String>,
+    /// What to save besides the episodes: "quality", "subs", and a look (cc…) of its own.
+    pub download: BTreeMap<String, String>,
     pub auto_next: bool,
     pub auto_season: bool,
     /// Seconds one press of an arrow key moves.
@@ -257,6 +259,7 @@ impl Default for Settings {
             picture: "fill".into(),
             subtitle_language: String::new(),
             caption_style: BTreeMap::new(),
+            download: BTreeMap::new(),
             auto_next: true,
             auto_season: false,
             skip_seconds: 5,

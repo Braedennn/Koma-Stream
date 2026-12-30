@@ -7,7 +7,7 @@ const copies = { koma };
 try { copies.anivault = await import('../servers/anivault-scraper/src/utils/site-limit.ts'); } catch { /* no TypeScript support here */ }
 
 const resting = seconds => Object.assign(new Error('resting'), { seconds });
-for (const [name, { takeTurn, rest, restLeft }] of Object.entries(copies)) {
+for (const [name, { askSite, addressOf, takeTurn, rest, restLeft }] of Object.entries(copies)) {
   test(`${name}: a burst goes out a few at a time and spaced, and failures free their place`, async () => {
     let active = 0, most = 0;
     const starts = [];
@@ -33,6 +33,25 @@ for (const [name, { takeTurn, rest, restLeft }] of Object.entries(copies)) {
     await assert.rejects(takeTurn('rest.test', send, resting, 0), error => error.seconds > 28 && error.seconds <= 30);
     assert.equal(sent, 1);
     assert.equal(await takeTurn('other.test', async () => 'ok', resting), 'ok');
+  });
+
+  test(`${name}: a site that lost its address is found at the next, and stays there`, async () => {
+    const asked = [], gone = new Set(['anikoto.me']);
+    const ask = async address => {
+      asked.push(address);
+      if (gone.has(address)) throw new Error('ENOTFOUND');
+      return address;
+    };
+    const both = await Promise.all([askSite('anikoto.me', ask), askSite('anikoto.me', ask)]);
+    assert.deepEqual(both, ['anikototv.bz', 'anikototv.bz'], 'failing together moves on once');
+    assert.equal(await askSite('anikoto.me', ask), 'anikototv.bz');
+    assert.deepEqual([asked.length, addressOf('anikoto.me'), addressOf('other.test')], [5, 'anikototv.bz', 'other.test']);
+    // A refusal is an answer, and a site with one address is asked twice there.
+    await assert.rejects(askSite('anikoto.me', async () => { throw Object.assign(new Error('refused'), { response: {} }); }), /refused/);
+    assert.equal(addressOf('anikoto.me'), 'anikototv.bz');
+    gone.add('other.test'); asked.length = 0;
+    await assert.rejects(askSite('other.test', ask), /ENOTFOUND/);
+    assert.deepEqual(asked, ['other.test', 'other.test']);
   });
 
   test(`${name}: reads every form of Retry-After`, () => {

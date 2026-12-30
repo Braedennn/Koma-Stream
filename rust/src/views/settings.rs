@@ -179,7 +179,7 @@ const CAPTIONS: &[(&str,&str,Choices)] = &[
     ("ccBackground","Background",&[("dim","Dim"),("none","None"),("solid","Solid black")]),
     ("ccEdge","Edge",&[("shadow","Shadow"),("none","None"),("outline","Outline")]),
     ("ccWeight","Weight",&[("500","Normal"),("700","Bold")]),
-    ("ccPosition","Position",&[("bottom","Raised above controls"),("top","Top")]),
+    ("ccPosition","Position",&[("bottom","Bottom"),("top","Top")]),
 ];
 fn preset(name:&str) -> Style {
     let mut style:Style=CAPTIONS.iter().map(|(k,_,opts)|(k.to_string(),opts[0].0.to_owned())).collect();
@@ -191,8 +191,7 @@ fn preset(name:&str) -> Style {
 #[component]
 fn CaptionControls()->Element {
     let context=use_context::<AppContext>();
-    let mut prefs=preset("default");
-    prefs.extend(context.state.read().saved.settings.caption_style.clone());
+    let prefs=caption_look(&context.state.read().saved.settings.caption_style);
     rsx!{
         div { class:"seg-ctl cc-preset-options",role:"radiogroup",aria_label:"Subtitle appearance preset",
             for (key,label) in [("default","Default"),("large","Large"),("contrast","High contrast")] {
@@ -200,14 +199,28 @@ fn CaptionControls()->Element {
             }
         }
         h4 {class:"settings-subhead","Advanced controls"}
+        CaptionGrid { prefs, on_change: move |(key,value)|context.update_saved(|s|{s.settings.caption_style.insert(key,value);}) }
+    }
+}
+
+/// Every choice of a look, with the usual one where nothing was picked.
+pub fn caption_look(picked:&Style)->Style {
+    let mut look=preset("default");
+    look.extend(picked.clone());
+    look
+}
+
+#[component]
+pub fn CaptionGrid(prefs:Style,on_change:EventHandler<(String,String)>)->Element {
+    rsx!{
         div {class:"cc-settings-grid",
             for &(key,label,options) in CAPTIONS {
-                label {"{label}" select {"data-cc-pref":key,value:prefs[key].clone(),onchange:move |e|context.update_saved(|s|{s.settings.caption_style.insert(key.into(),e.value());}),
+                label {"{label}" select {"data-cc-pref":key,value:prefs[key].clone(),onchange:move |e|on_change.call((key.into(),e.value())),
                     for &(value,label) in options {option {value,selected:prefs[key]==value,"{label}"}}
                 }}
             }
             if prefs["ccFont"]=="custom" {
-                label {"Installed font name" input {maxlength:"80",value:prefs.get("ccCustomFont").cloned().unwrap_or_default(),oninput:move |e|context.update_saved(|s|{s.settings.caption_style.insert("ccCustomFont".into(),e.value());})}}
+                label {"Installed font name" input {maxlength:"80",value:prefs.get("ccCustomFont").cloned().unwrap_or_default(),oninput:move |e|on_change.call(("ccCustomFont".into(),e.value()))}}
             }
         }
     }

@@ -13,9 +13,9 @@
 //
 // Pure helpers first (they are the rules), then the two small site readers.
 
-import { rest, takeTurn } from './site-limit.js';
+import { askSite, rest, takeTurn } from './site-limit.js';
 
-const ANIKOTO = 'https://anikoto.net';
+const ANIKOTO = 'https://anikoto.me';
 const HEAVEN = 'https://animeheaven.me';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
@@ -32,13 +32,14 @@ async function get(url, { headers = {}, ttl = TTL } = {}) {
 
 function read(url, headers) {
   const host = new URL(url).hostname;
-  const ask = ms => fetch(url, {
-    headers: { 'User-Agent': UA, Accept: '*/*', ...headers },
-    signal: AbortSignal.timeout(ms),
-  });
   return takeTurn(host, async () => {
-    // One stalled request must not cost the viewer the episode.
-    const res = await ask(5000).catch(() => ask(8000));
+    const res = await askSite(host, (address, ms) => {
+      const at = value => value.replace(`//${host}`, `//${address}`);
+      return fetch(at(url), {
+        headers: { 'User-Agent': UA, Accept: '*/*', ...headers, ...(headers.Referer ? { Referer: at(headers.Referer) } : {}) },
+        signal: AbortSignal.timeout(ms),
+      });
+    });
     if (res.status === 429 || res.status === 403) rest(host, res.headers.get('retry-after'));
     if (!res.ok) throw new Error(`${url} answered ${res.status}`);
     const text = await res.text();

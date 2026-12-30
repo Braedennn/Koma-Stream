@@ -9,6 +9,7 @@ import { once } from 'node:events';
 import { rememberSkips } from './library.js';
 import { showData } from './show-data.js';
 import { canRepack, Mp4 } from './mp4.js';
+import { cues, toAss } from './subtitle-file.js';
 import { audioLanguageName, audioTracks, normalizeDubLang } from './audio-lang.js';
 
 const AHEAD = 3;     // pieces fetched at the same time
@@ -35,17 +36,21 @@ export function pieces(playlist, base) {
   return { list, ext: /^#EXT-X-MAP:/m.test(playlist) ? 'mp4' : 'ts' };
 }
 
-/** The best picture a master playlist offers. */
-export function bestVariant(master, base) {
+/** The best picture a master playlist offers, or the best that is no taller than `quality`. */
+export function bestVariant(master, base, quality = Infinity) {
   const lines = master.split(/\r?\n/).map(line => line.trim());
-  let best = null;
+  const all = [];
   lines.forEach((line, i) => {
     if (!line.startsWith('#EXT-X-STREAM-INF:')) return;
     const uri = lines.slice(i + 1).find(next => next && !next.startsWith('#'));
     const rate = Number(/[:,]BANDWIDTH=(\d+)/.exec(line)?.[1]) || 0;
-    if (uri && (!best || rate > best.rate)) best = { rate, url: new URL(uri, base).href };
+    // A wide film is 1920x800 and still 1080p.
+    const [, w, h] = /[:,]RESOLUTION=(\d+)x(\d+)/.exec(line) || [];
+    if (uri) all.push({ rate, height: w ? Math.max(Number(h), Math.round(w * 9 / 16)) : 0, url: new URL(uri, base).href });
   });
-  return best?.url || null;
+  const fits = all.filter(v => v.height && v.height <= quality * 1.02).sort((a, b) => b.rate - a.rate);
+  if (quality < Infinity) return fits[0] || all.sort((a, b) => a.height - b.height || a.rate - b.rate)[0] || null;
+  return all.sort((a, b) => b.rate - a.rate)[0] || null;
 }
 
 /** Pictures and sound that come apart, piece by piece. The sound goes first: Mp4 follows the picture's clock. */
@@ -56,21 +61,13 @@ export function together(video, audio) {
 
 /** WebVTT as SubRip, which video players load by themselves when it has the video's name. */
 export function toSrt(vtt) {
-  const time = value => (value.split(':').length < 3 ? `00:${value}` : value).replace('.', ',');
-  let n = 0;
-  return vtt.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split(/\n{2,}/).map(block => {
-    const lines = block.split('\n');
-    const at = lines.findIndex(line => line.includes('-->'));
-    const [, from, to] = /^\s*([\d:.]+)\s+-->\s+([\d:.]+)/.exec(lines[at] || '') || [];
-    const text = lines.slice(at + 1).join('\n').trim();
-    return from && text ? `${++n}\n${time(from)} --> ${time(to)}\n${text}\n` : '';
-  }).filter(Boolean).join('\n');
+  return cues(vtt).map(({ from, to, text }, i) => `${i + 1}\n${from.replace('.', ',')} --> ${to.replace('.', ',')}\n${text}\n`).join('\n');
 }
 
 /** A name every system accepts. */
-export function fileName(title, ep, type, lang = 'en') {
+export function fileName(title, ep, type, lang = 'en', height = 0) {
   const clean = String(title).replace(/[<>:"/\\|?*\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120).trim();
-  return `${clean || 'Anime'} - Episode ${ep} (${type === 'dub' ? `${lang === 'en' ? '' : `${audioLanguageName(lang)} `}Dub` : 'Sub'})`;
+  return `${clean || 'Anime'} - Episode ${ep} (${type === 'dub' ? `${lang === 'en' ? '' : `${audioLanguageName(lang)} `}Dub` : 'Sub'}${height ? `, ${height}p` : ''})`;
 }
 
 async function get(url, options = {}, tries = 4) {
@@ -98,6 +95,9 @@ export async function download(req, res, part, query) {
   const type = query.get('type') === 'dub' ? 'dub' : 'sub';
   if (!/^\d{1,8}$/.test(id || '') || !/^\d{1,5}$/.test(ep || '')) return json(400, { error: 'That episode link is not valid.' });
   const dubLang = normalizeDubLang(query.get('dubLang'));
+  const quality = Number(query.get('quality')) || Infinity;
+  // Left out by apps from before there was a choice.
+  const subs = ['none', 'ass'].includes(query.get('subs')) ? query.get('subs') : 'srt';
   const key = `${id}:${ep}:${type}:${dubLang}`;
   if (part === 'progress') return json(200, { total: totals.get(key) || null });
   const own = `http://127.0.0.1:${req.socket.localPort}`;
@@ -110,27 +110,28 @@ export async function download(req, res, part, query) {
     if (!answer.ok) return json(answer.status, { error: stream.error || 'No stream was found for this episode.' });
 
     const media = (await showData(Number(id)).catch(() => null))?.Media;
-    const name = fileName(media?.title?.english || media?.title?.romaji || `Anime ${id}`, ep, type, stream.dubLang);
+    const named = height => fileName(media?.title?.english || media?.title?.romaji || `Anime ${id}`, ep, type, stream.dubLang, height);
     const english = (stream.subtitles || []).filter(track => /^en/i.test(track.lang || track.label || ''));
-    const subtitle = type === 'sub' && (english.find(track => !/sign|song/i.test(track.label || '')) || english[0]);
+    const subtitle = type === 'sub' && subs !== 'none' && (english.find(track => !/sign|song/i.test(track.label || '')) || english[0]);
     if (part === 'subtitles') {
       if (!subtitle?.url) return json(404, { error: 'This episode has no separate subtitles.' });
-      const text = toSrt((await get(new URL(subtitle.url, own), { signal: stop.signal })).toString());
-      res.writeHead(200, { 'Content-Type': 'application/x-subrip; charset=utf-8', ...attachment(`${name}.srt`) });
-      return res.end(text);
+      const vtt = (await get(new URL(subtitle.url, own), { signal: stop.signal })).toString();
+      res.writeHead(200, { 'Content-Type': `${subs === 'ass' ? 'text/x-ssa' : 'application/x-subrip'}; charset=utf-8`, ...attachment(`${named()}.${subs}`) });
+      return res.end(subs === 'ass' ? toAss(vtt, Object.fromEntries(query)) : toSrt(vtt));
     }
 
-    let list = null, ext = 'mp4', mp4 = null;
+    let list = null, ext = 'mp4', mp4 = null, height = 0;
     const file = stream.mp4ProxyUrl;
     if (!file) {
       if (!stream.hlsProxyUrl) throw failed('This stream can’t be saved as a file.');
       const url = new URL(stream.hlsProxyUrl, own).href;
       const text = (await get(url, { signal: stop.signal })).toString();
       const read = async at => pieces((await get(at, { signal: stop.signal })).toString(), at);
-      const variant = bestVariant(text, url);
+      const variant = bestVariant(text, url, quality);
+      height = variant?.height || 0;
       // The player's link leaves one language in the playlist.
       const sound = audioTracks(text).find(track => track.uri);
-      const video = variant ? await read(variant) : pieces(text, url);
+      const video = variant ? await read(variant.url) : pieces(text, url);
       ({ list, ext } = video);
       if (ext === 'ts' && canRepack(await get(list[0], { signal: stop.signal }))) { ext = 'mp4'; mp4 = new Mp4(); }
       if (sound) {
@@ -138,11 +139,13 @@ export async function download(req, res, part, query) {
         list = together(video, await read(new URL(sound.uri, url).href));
       }
     }
+    // Named after its quality only when one was picked, so both can be kept.
+    const name = named(quality < Infinity ? height : 0);
     if (part === 'info') {
       const heard = type === 'dub' ? normalizeDubLang(stream.dubLang) : '';
       rememberSkips(id, ep, type, heard, stream);
       // `saved` is what the app hands back, with the files, once they are written.
-      return json(200, { name: `${name}.${ext}`, subtitles: subtitle?.url ? `${name}.srt` : null, saved: { anilistId: id, ep, type, dubLang: heard } });
+      return json(200, { name: `${name}.${ext}`, subtitles: subtitle?.url ? `${name}.${subs}` : null, height, saved: { anilistId: id, ep, type, dubLang: heard } });
     }
 
     if (running >= AT_ONCE) return json(503, { error: 'Two episodes are downloading already. Try again when one is done.' }, { 'Retry-After': '60' });

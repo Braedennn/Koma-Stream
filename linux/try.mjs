@@ -11,6 +11,7 @@ const say = (ok, what, more = '') => { if (!ok) failed++; console.log(`${ok ? 'O
 const until = async (test, seconds) => { for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(500)) { const got = await test(); if (got) return got; } return null; };
 
 const app = spawn(program, ['--remote-debugging-port=9333'], { stdio: ['ignore', 'inherit', 'inherit'] });
+const gone = new Promise(done => app.on('exit', () => done(true)));
 const target = await until(async () => (await fetch('http://127.0.0.1:9333/json').then(r => r.json()).catch(() => [])).find(t => t.type === 'page' && t.url.startsWith('http://127.0.0.1')), 60);
 say(target, 'the app opens its interface', target?.url);
 if (!target) process.exit(1);
@@ -59,8 +60,9 @@ for (const [name, host] of [['anilist', 'anilist.co'], ['myanimelist', 'myanimel
 
 const second = spawn(program, [], { stdio: 'ignore' });
 say(await Promise.race([new Promise(done => second.on('exit', () => done(true))), wait(20000)]), 'a second start only shows the open window');
-await cmd('Page.close').catch(() => {});
-const ended = await Promise.race([new Promise(done => app.on('exit', () => done(true))), wait(15000)]);
+// The app may be gone before it answers.
+cmd('Page.close').catch(() => {});
+const ended = await Promise.race([gone, wait(15000)]);
 await wait(1000);
 const left = execSync('pgrep -af "nodejs-project|koma-stream" || true').toString().split('\n').filter(line => line && !/pgrep|try\.mjs|<defunct>/.test(line));
 say(ended && !left.length, 'closing the window ends everything', left.join(' | ').slice(0, 200));

@@ -52,7 +52,7 @@ there's no multi-step resolution required the way playback has.
 | Source | Status | Notes |
 |---|---|---|
 | **AnimeHeaven** (animeheaven.me) | ✅ Verified | Not behind Cloudflare — direct MP4 sources |
-| **Anikoto** (anikoto.net) | ✅ Verified | Megacloud/Megaplay decryption + a direct-CDN side channel |
+| **Anikoto** (anikoto.me) | ✅ Verified | Megacloud/Megaplay decryption + a direct-CDN side channel |
 
 ### Metadata & art
 

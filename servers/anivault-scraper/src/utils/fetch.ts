@@ -1,6 +1,6 @@
-import axios, { AxiosError, AxiosInstance } from 'axios';
+import axios, { AxiosError, AxiosHeaders, AxiosInstance } from 'axios';
 import https from 'https';
-import { rest, takeTurn } from './site-limit';
+import { askSite, rest, takeTurn } from './site-limit';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
@@ -91,13 +91,8 @@ export function makeClient(baseURL: string, referer: string, useFlareSolverr: bo
   return instance;
 }
 
-const FIRST_TRY_MS = 5000;
-
 // Puts every request of a client under the per-site limits. A refusal (403) only
 // rests the source sites' own pages: from a video host it can mean one dead link.
-//
-// A source site that says nothing at all is asked once more, on a new connection:
-// one stalled request must not cost the viewer the episode.
 export function limited(client: AxiosInstance, ownSite = false): AxiosInstance {
   const send = axios.getAdapter(client.defaults.adapter);
   client.defaults.adapter = (config) => {
@@ -105,12 +100,12 @@ export function limited(client: AxiosInstance, ownSite = false): AxiosInstance {
     return takeTurn(host, async () => {
       try {
         if (!ownSite) return await send(config);
-        try {
-          return await send({ ...config, timeout: Math.min(config.timeout || FIRST_TRY_MS, FIRST_TRY_MS) });
-        } catch (err: any) {
-          if (err?.response) throw err;
-          return await send({ ...config, httpsAgent: new https.Agent() });
-        }
+        return await askSite(host, (address, ms) => {
+          const at = (value: unknown) => String(value || '').replace(`//${host}`, `//${address}`);
+          const headers = AxiosHeaders.from(config.headers as any);
+          for (const name of ['Referer', 'Origin']) if (headers.has(name)) headers.set(name, at(headers.get(name)));
+          return send({ ...config, headers, baseURL: at(config.baseURL), timeout: Math.min(config.timeout || ms, ms), ...(ms > 5000 ? { httpsAgent: new https.Agent() } : {}) });
+        });
       } catch (err: any) {
         const status = err?.response?.status;
         const retryAfter = err?.response?.headers?.['retry-after'];

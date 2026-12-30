@@ -87,6 +87,12 @@ function tell(text,id,episode){
 window.komaFeatures={
   openRoom:rooms.open,
   preview(key,data){requests.get(key)?.(data);requests.delete(key);},
+  look(style){
+    const preview=document.querySelector('#downloads .cc-preview');
+    if(!preview)return;
+    preview.dataset.position=style.ccPosition;
+    for(const [key,val] of Object.entries(captionStyle(style))) preview.style.setProperty(key,val);
+  },
   configure(value){
     const previous=options;
     options=value;

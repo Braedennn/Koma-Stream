@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { bestVariant, download, fileName, pieces, together, toSrt } from './download.js';
+import { assToVtt, toAss } from './subtitle-file.js';
 
 test('pieces keep their order, and streams that would make a broken file are refused', () => {
   const base = 'http://k/api/proxy/hls?url=x';
@@ -10,7 +11,11 @@ test('pieces keep their order, and streams that would make a broken file are ref
   assert.deepEqual(pieces(list.replace('#EXTINF', '#EXT-X-MAP:URI="/init"\n#EXTINF'), base).list[0], 'http://k/init');
   assert.throws(() => pieces(list.replace('#EXTINF', '#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF'), base));
   assert.throws(() => pieces(list.replace('#EXT-X-ENDLIST', ''), base));
-  assert.equal(bestVariant('#EXTM3U\n#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=9,BANDWIDTH=1\n/low\n#EXT-X-STREAM-INF:BANDWIDTH=5\n/high', base), 'http://k/high');
+  assert.equal(bestVariant('#EXTM3U\n#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=9,BANDWIDTH=1\n/low\n#EXT-X-STREAM-INF:BANDWIDTH=5\n/high', base).url, 'http://k/high');
+  const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION=1920x800\n/1080\n#EXT-X-STREAM-INF:BANDWIDTH=5,RESOLUTION=1280x720\n/720\n#EXT-X-STREAM-INF:BANDWIDTH=2,RESOLUTION=640x360\n/360';
+  const height = quality => bestVariant(master, base, quality).height;
+  assert.deepEqual([height(), height(1080), height(720), height(480), height(240)], [1080, 1080, 720, 360, 360]);
+
   const part = (ext, ...list) => ({ ext, list });
   assert.deepEqual(together(part('ts', 'v1', 'v2'), part('ts', 'a1', 'a2')), ['a1', 'v1', 'a2', 'v2']);
   assert.throws(() => together(part('ts', 'v1', 'v2', 'v3'), part('ts', 'a1')));
@@ -21,6 +26,16 @@ test('subtitles become SubRip and names are safe on every system', () => {
     '1\n00:00:01,500 --> 00:00:02,000\nHi\nyou\n\n2\n01:00:03,000 --> 01:00:04,000\nBye\n');
   assert.equal(fileName('Re:Zero / "A"?', 3, 'dub'), 'Re Zero A - Episode 3 (Dub)');
   assert.equal(fileName('A', 3, 'dub', 'es'), 'A - Episode 3 (Spanish Dub)');
+  assert.equal(fileName('A', 3, 'sub', 'en', 720), 'A - Episode 3 (Sub, 720p)');
+});
+
+test('styled subtitles carry the chosen look, and Koma can still read them', () => {
+  const vtt = 'WEBVTT\n\n00:01.500 --> 00:02.000 line:10%\n<i>Hi</i> {\\b1}\nA &amp; B, <c.x>you</c> &lt;3\n\n01:00:03.000 --> 01:00:04.000\nBye';
+  const ass = toAss(vtt, { ccSize: 'large', ccColor: 'yellow', ccBackground: 'none', ccEdge: 'outline', ccWeight: '700', ccPosition: 'top', ccFont: 'custom', ccCustomFont: 'My, Font\nStyle: x' });
+  assert.match(ass, /^Style: Koma,My FontStyle: x,72,&H006DE6FF,&H00FFFFFF,&H00000000,&H40000000,-1,0,0,0,100,100,0,0,1,3,1,8,60,60,60,1$/m);
+  assert.ok(ass.includes('Dialogue: 0,0:00:01.50,0:00:02.00,Koma,,0,0,0,,{\\an8}{\\i1}Hi{\\i0} (/b1)\\NA & B, you <3\n'));
+  assert.match(toAss(vtt, { ccSize: 'constructor' }), /^Style: Koma,Arial,54,&H00FFFFFF,&H00FFFFFF,&H73000000,.*,3,6,0,2,60,60,60,1$/m);
+  assert.equal(assToVtt(ass), 'WEBVTT\n\n00:00:01.500 --> 00:00:02.000 line:5%\n<i>Hi</i> (/b1)\nA &amp; B, you &lt;3\n\n01:00:03.000 --> 01:00:04.000\nBye\n');
 });
 
 test('an episode arrives as one file, and a broken one never looks finished', async t => {
@@ -39,7 +54,7 @@ test('an episode arrives as one file, and a broken one never looks finished', as
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   t.after(() => { globalThis.fetch = realFetch; server.close(); server.closeAllConnections(); });
   const at = part => `http://127.0.0.1:${server.address().port}/api/download/${part}?anilistId=1&ep=2&type=sub`;
-  assert.deepEqual(await (await fetch(at('info'))).json(), { name: 'Show - Episode 2 (Sub).ts', subtitles: null, saved: { anilistId: '1', ep: '2', type: 'sub', dubLang: '' } });
+  assert.deepEqual(await (await fetch(at('info'))).json(), { name: 'Show - Episode 2 (Sub).ts', subtitles: null, height: 0, saved: { anilistId: '1', ep: '2', type: 'sub', dubLang: '' } });
   const file = await fetch(at('video'));
   assert.match(file.headers.get('content-disposition'), /filename="Show - Episode 2 \(Sub\)\.ts"/);
   assert.equal(await file.text(), '?1?2?3?4');

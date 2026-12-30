@@ -68,7 +68,7 @@ embedded players and picture-in-picture use the original video.
 | Android TV | `Koma-<version>-tv.apk` | [`android/`](android/README.md) |
 | iPhone | `Koma-<version>.ipa`, installed with AltStore or Sideloadly | [`ios/`](ios/build.sh) |
 
-The current release is **1.16.0**. The Windows and Android apps check GitHub's
+The current release is **1.16.1**. The Windows and Android apps check GitHub's
 latest release, verify the `sha256:` digest, and ask before installing. The Linux
 app says when there is a new version and opens its download page.
 
