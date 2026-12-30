@@ -37,7 +37,7 @@ export const SHELVES = [
   { id: 'watching', label: 'Continue watching', icon: 'play' },
   { id: 'watched', label: 'Watched', icon: 'check' },
   { id: 'hold', label: 'On hold', icon: 'clock' },
-  { id: 'dropped', label: 'Dropped', icon: 'x' },
+  { id: 'dropped', label: 'Dropped', icon: 'thumbs-down' },
 ];
 const SKEY = profileKey('koma.shelf.v1');
 
@@ -71,12 +71,32 @@ export function setShelf(id, name) {
   saveShelves(id);
   return clean;
 }
-/** Everything in your library: My list, plus whatever shelf a show sits on. */
+/** Everything in your library: My list, the shelves, the account's lists, and the shows you are in the middle of. */
 export function libraryIds() {
-  return [...new Set([...state.list, ...Object.keys(shelves).map(Number)])];
+  return [...new Set([...state.list, ...Object.keys(shelves).map(Number), ...Object.keys(remoteContinue).map(Number),
+    ...Object.keys(readProgress()).map(Number).filter(id => !hidden[id])])];
 }
-/** Is this show in your library at all — on the list, or on a shelf? */
-export const inLibrary = id => inList(id) || Boolean(shelves[id]);
+/** Is this show in your library at all — on a list, on a shelf, or started? */
+export const inLibrary = id => inList(id) || Boolean(shelves[id] || remoteContinue[id]) || Boolean(readProgress()[id] && !hidden[id]);
+/** The shelf you put a show on, or else the list it is on at the account. */
+export const markedShelf = id => shelves[id] || REMOTE_SHELF[remoteContinue[id]?.status] || '';
+/** Where a show sits: a shelf, 'list' when it is only saved, '' when it is not in the library.
+ *  `total` is how many episodes a finished show has. */
+export function placeOf(id, total = 0) {
+  if (shelves[id]) return shelves[id];
+  if (!inLibrary(id)) return '';
+  const status = remoteContinue[id]?.status;
+  // A rewatch has a new position even when the previous run reached the end.
+  if (status === 'REPEATING') return 'watching';
+  if (total && watchedSet(id).size >= total) return 'watched';
+  const slot = readProgress()[id];
+  if (slot && !hidden[id]) return 'watching';
+  const marked = markedShelf(id);
+  // Planned at the account, but watched here since: the account hears about it at the next sync.
+  if (marked && marked !== 'planned') return marked;
+  if (slot || journal.some(e => e.id === id)) return 'watching';
+  return marked || 'list';
+}
 /** Shows that are finished, dropped or planned: nothing to pick up right now. */
 export const shelvedOut = () => new Set(Object.entries(shelves).filter(([, v]) => v === 'planned' || v === 'watched' || v === 'dropped').map(([k]) => Number(k)));
 /** Every show's watched episodes, as { id: [eps] }. A copy — callers never touch the store. */
@@ -90,10 +110,17 @@ export const watchedMap = () => Object.fromEntries(Object.entries(state.watched)
 const PKEY = profileKey('koma.progress');
 
 export const readProgress = () => { try { return JSON.parse(localStorage.getItem(PKEY) || '{}'); } catch { return {}; } };
+/** Where a show was left, while there is something of that episode to come back to. */
+export const resumePoint = id => {
+  const slot = readProgress()[id];
+  return slot?.ep && slot.t > 20 && slot.dur - slot.t > 30 ? slot : null;
+};
 export const writeProgress = (id, slot) => {
   const all = readProgress();
+  const moved = Boolean(all[id]) !== Boolean(slot);
   if (slot) all[id] = slot; else delete all[id];
   try { localStorage.setItem(PKEY, JSON.stringify(all)); } catch { /* full */ }
+  if (moved) dispatchEvent(new CustomEvent('koma:shelf', { detail: { id } })); // a started show is in the library
 };
 
 /* ---------- out of Continue watching ---------- *
@@ -137,12 +164,38 @@ export function showInContinue(id) {
   saveHidden(id);
 }
 
-/* ---------- account-driven Continue watching ----------
- * Only Watching/CURRENT and Rewatching/REPEATING live here. This is deliberately
- * separate from the manual shelves and from My list: a full account pull replaces
+/* ---------- hidden from Home ---------- *
+ * Shows you never want offered on Home. Search, Browse and the show's own page
+ * still have them, and the Library lists them so they can come back. */
+const HKEY = profileKey('koma.hidden.v1');
+function loadHome() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(HKEY));
+    return new Set(Array.isArray(ids) ? ids.filter(Number.isInteger) : []);
+  } catch {
+    return new Set();
+  }
+}
+let offHome = loadHome();
+addEventListener('storage', e => {
+  if (e.key === HKEY) { offHome = loadHome(); dispatchEvent(new CustomEvent('koma:hidden')); }
+});
+export const isHidden = id => offHome.has(id);
+export const hiddenIds = () => [...offHome];
+/** Hide a show from Home, or bring it back. Says whether it is hidden now. */
+export function toggleHidden(id) {
+  if (!offHome.delete(id)) offHome.add(id);
+  try { localStorage.setItem(HKEY, JSON.stringify([...offHome])); } catch { /* private mode or full: keep in memory */ }
+  dispatchEvent(new CustomEvent('koma:hidden', { detail: { id } }));
+  return isHidden(id);
+}
+
+/* ---------- the account's lists ----------
+ * Which list each show is on at the account. Only Watching/CURRENT and
+ * Rewatching/REPEATING feed Continue watching. This is deliberately separate from the manual shelves and from My list: a full account pull replaces
  * this map, but never removes list entries, watched episodes or shelf choices. */
 const RKEY = profileKey('koma.continue.remote.v1');
-const REMOTE_STATUSES = new Set(['CURRENT', 'REPEATING']);
+const REMOTE_SHELF = { CURRENT: 'watching', REPEATING: 'watching', PLANNING: 'planned', COMPLETED: 'watched', PAUSED: 'hold', DROPPED: 'dropped' };
 
 function loadRemoteContinue() {
   try {
@@ -150,7 +203,7 @@ function loadRemoteContinue() {
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
     return Object.fromEntries(Object.entries(saved).flatMap(([id, entry]) => {
       const mediaId = Number(id);
-      if (!Number.isInteger(mediaId) || mediaId <= 0 || !REMOTE_STATUSES.has(entry?.status)) return [];
+      if (!Number.isInteger(mediaId) || mediaId <= 0 || !REMOTE_SHELF[entry?.status]) return [];
       const rawProgress = Number(entry.progress);
       const rawAt = Number(entry.at);
       const progress = Number.isFinite(rawProgress) ? Math.max(0, Math.floor(rawProgress)) : 0;
@@ -177,7 +230,7 @@ function reconcileRemoteContinue(entries) {
   const next = {};
   for (const entry of Array.isArray(entries) ? entries : []) {
     const mediaId = Number(entry?.mediaId);
-    if (!Number.isInteger(mediaId) || mediaId <= 0 || !REMOTE_STATUSES.has(entry?.status)) continue;
+    if (!Number.isInteger(mediaId) || mediaId <= 0 || !REMOTE_SHELF[entry?.status]) continue;
     const progress = Number(entry.progress);
     next[mediaId] = {
       status: entry.status,
@@ -193,7 +246,7 @@ function reconcileRemoteContinue(entries) {
 }
 
 /** A copy of the active account's Watching/Rewatching entries, keyed by AniList id. */
-export const remoteContinueMap = () => Object.fromEntries(Object.entries(remoteContinue).map(([id, entry]) => [id, { ...entry }]));
+export const remoteContinueMap = () => Object.fromEntries(Object.entries(remoteContinue).filter(([, entry]) => REMOTE_SHELF[entry.status] === 'watching').map(([id, entry]) => [id, { ...entry }]));
 
 addEventListener('storage', e => {
   if (e.key !== RKEY) return;
@@ -201,7 +254,15 @@ addEventListener('storage', e => {
   dispatchEvent(new CustomEvent('koma:remote-continue'));
 });
 
+/** Taking a show off My list takes it off the account as well. */
+function forgetRemote(id) {
+  if (!remoteContinue[id]) return;
+  delete remoteContinue[id];
+  try { localStorage.setItem(RKEY, JSON.stringify(remoteContinue)); } catch { /* private mode or full: keep in memory */ }
+}
+
 export function toggleList(id) {
+  if (inList(id)) forgetRemote(id);
   state.list = inList(id) ? state.list.filter(x => x !== id) : [id, ...state.list];
   save(id);
   return inList(id);

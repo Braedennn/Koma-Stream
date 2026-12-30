@@ -12,6 +12,7 @@ const MAX_PROFILES = 8;
 export const PROFILE_CONTENT_KEYS = Object.freeze([
   'koma.v1', 'koma.shelf.v1', 'koma.progress', 'koma.continue.v1',
   'koma.continue.remote.v1', 'koma.journal.v1', 'koma.take.v1', 'koma.manga.v1',
+  'koma.hidden.v1',
 ]);
 export const PROFILE_STORAGE_KEYS = Object.freeze([
   ...PROFILE_CONTENT_KEYS,

@@ -100,6 +100,18 @@ export function mapManga(item) {
   };
 }
 
+// Left out of the filter: the anime tags leave the same kind out.
+const HIDDEN_TAGS = new Set(['Incest', 'Loli', 'Shota', 'Sexual Violence']);
+async function tagIds() {
+  const { data } = await request('/manga/tag', {}, 86400);
+  return new Map((data || []).map(tag => [preferred(tag.attributes?.name), tag.id])
+    .filter(([name]) => name && !HIDDEN_TAGS.has(name)).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+export async function mangaTags() {
+  return { tags: [...(await tagIds()).keys()] };
+}
+
 export async function browseManga(query) {
   const page = integer(query.get('page'), 1, 1, 400);
   const limit = integer(query.get('limit'), 24, 1, 48);
@@ -113,12 +125,16 @@ export async function browseManga(query) {
   };
   if (sort && !orders[sort]) throw problem('Unknown manga sort order.', 400);
   const order = orders[sort] || (!search ? orders.popular : null);
+  const tags = String(query.get('tag') || '').split(',').map(tag => tag.trim()).filter(Boolean).slice(0, 10);
+  const known = tags.length ? await tagIds() : null;
+  if (tags.some(tag => !known.has(tag))) throw problem('Unknown manga tag.', 400);
   const data = await request('/manga', {
     limit,
     offset: (page - 1) * limit,
     title: search,
     'includes[]': ['cover_art'],
     'contentRating[]': ['safe', 'suggestive'],
+    'includedTags[]': tags.map(tag => known.get(tag)),
     ...(order ? { [order[0]]: order[1] } : {}),
   }, search ? 45 : 180);
   const total = Number(data.total) || 0;

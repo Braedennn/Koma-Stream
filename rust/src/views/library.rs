@@ -3,13 +3,12 @@ use crate::{
     components::{ErrorMessage, MediaCard, PageHead},
     icons::Icon,
     model::{Media, media_list},
-    state::LibraryEntry,
+    state::{LibraryEntry, PersistentState},
 };
 use dioxus::prelude::*;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
 
-const FILTERS: [(&str, &str); 7] = [
+const FILTERS: [(&str, &str); 8] = [
     ("all", "All"),
     ("planned", "Plan to watch"),
     ("watching", "Continue watching"),
@@ -17,6 +16,7 @@ const FILTERS: [(&str, &str); 7] = [
     ("done", "Watched"),
     ("hold", "On hold"),
     ("dropped", "Dropped"),
+    ("hidden", "Hidden"),
 ];
 
 #[component]
@@ -26,18 +26,18 @@ pub fn Library() -> Element {
     let mut filter = use_signal(|| "all");
     let request = use_resource(move || {
         let api = context.api;
-        let ids = account.library.read().library_ids();
+        let ids = shown_ids(&account.library.read());
         async move { load_library(api, &ids).await }
     });
     let saved = account.library.read();
-    let library_ids = saved.library_ids();
+    let library_ids = shown_ids(&saved);
     if library_ids.is_empty() {
         return rsx! {
             div { class: "page",
                 div { class: "empty-state", style: "padding-top:110px",
                     div { class: "bubble", Icon { name: "bookmark" } }
                     h2 { "Your library is empty" }
-                    p { "Tap the + on any poster to put a show here — on your list, or on a shelf: planned, watching, watched, on hold, dropped. Koma also remembers which episodes you’ve watched." }
+                    p { "Tap the + on any poster to put a show here — on your list, or on a shelf: planned, watching, watched, on hold, dropped. Shows you start watching show up here by themselves." }
                     a { class: "btn btn-primary", href: "/browse", onclick: move |event| { event.prevent_default(); context.navigate(Route::Browse(BrowseOptions::default())); }, Icon { name: "search" }, "Find something to watch" }
                 }
             }
@@ -62,12 +62,12 @@ pub fn Library() -> Element {
                 div { class: "filter-tabs", role: "tablist", aria_label: "Filter",
                     for (key, label) in FILTERS {
                         button { r#type: "button", role: "tab", "data-f": key, aria_selected: filter() == key, onclick: move |_| filter.set(key),
-                            "{label}" small { {media.iter().filter(|media| in_filter(media, key, &saved.library, &saved.continue_hidden)).count().to_string()} }
+                            "{label}" small { {media.iter().filter(|media| in_filter(media, key, &saved)).count().to_string()} }
                         }
                     }
                 }
                 div { class: "grid", id: "grid",
-                    {render_items(&media, filter(), &saved.library, &saved.continue_hidden)}
+                    {render_items(&media, filter(), &saved)}
                 }
             }
         }
@@ -82,12 +82,11 @@ fn LibrarySkeleton() -> Element {
 fn render_items(
     media: &[Media],
     filter: &str,
-    library: &BTreeMap<i64, LibraryEntry>,
-    hidden: &BTreeSet<i64>,
+    saved: &PersistentState,
 ) -> Element {
     let shown = media
         .iter()
-        .filter(|media| in_filter(media, filter, library, hidden))
+        .filter(|media| in_filter(media, filter, saved))
         .cloned()
         .collect::<Vec<_>>();
     if shown.is_empty() {
@@ -99,10 +98,13 @@ fn render_items(
     rsx! {
         for media in shown {
             {
-                let entry = library.get(&media.id);
-                let watching = filter == "watching" && entry.is_some();
+                let entry = saved.library.get(&media.id);
+                let watching = filter == "watching";
+                let next = super::home::continuation(saved, &media).filter(|_| watching);
+                let resume = next.as_ref().map(|next| (next.0, next.1));
                 let note = if watching {
-                    Some(format!("Episode {} next", entry.map(|entry| entry.progress + 1).unwrap_or(1)))
+                    next.map(|next| next.2)
+                        .or_else(|| Some(format!("Episode {} next", entry.map(|entry| entry.progress + 1).unwrap_or(1))))
                 } else {
                     entry.and_then(|entry| match entry.status.as_str() {
                         "Planning" => Some("Plan to watch".into()),
@@ -113,27 +115,33 @@ fn render_items(
                     })
                 };
                 rsx! {
-                    MediaCard { key: "{media.id}", media, note, progress: watching, seen: entry.map(|entry| entry.progress), dismiss: watching }
+                    MediaCard { key: "{media.id}", media, note, progress: watching, seen: entry.map(|entry| entry.progress), dismiss: watching, resume }
                 }
             }
         }
     }
 }
 
-fn in_filter(
-    media: &Media,
-    filter: &str,
-    library: &BTreeMap<i64, LibraryEntry>,
-    hidden: &BTreeSet<i64>,
-) -> bool {
-    filter == "all"
-        || (stage(media, library.get(&media.id)) == filter
-            && !(filter == "watching" && hidden.contains(&media.id)))
+/// The library, plus the shows hidden from Home so they can be brought back.
+fn shown_ids(saved: &PersistentState) -> Vec<i64> {
+    let mut ids = saved.library_ids();
+    ids.extend(saved.hidden.iter().filter(|id| !saved.in_library(**id)));
+    ids
 }
 
-fn stage(media: &Media, entry: Option<&LibraryEntry>) -> &'static str {
+fn in_filter(media: &Media, filter: &str, saved: &PersistentState) -> bool {
+    if filter == "hidden" {
+        return saved.hidden.contains(&media.id);
+    }
+    saved.in_library(media.id)
+        && (filter == "all"
+            || (stage(media, saved.library.get(&media.id), saved.started(media.id)) == filter
+                && !(filter == "watching" && saved.continue_hidden.contains(&media.id))))
+}
+
+pub(crate) fn stage(media: &Media, entry: Option<&LibraryEntry>, started: bool) -> &'static str {
     let Some(entry) = entry else {
-        return "new";
+        return if started { "watching" } else { "new" };
     };
     match entry.status.as_str() {
         "Dropped" => "dropped",
@@ -147,7 +155,7 @@ fn stage(media: &Media, entry: Option<&LibraryEntry>) -> &'static str {
             "done"
         }
         "Watching" => "watching",
-        _ if entry.progress > 0 => "watching",
+        _ if started || entry.progress > 0 => "watching",
         _ => "new",
     }
 }
@@ -180,9 +188,14 @@ fn empty_copy(filter: &str) -> (&'static str, &'static str, &'static str) {
             "A show you’re pausing for later can wait here.",
         ),
         "dropped" => (
-            "x",
+            "thumbs-down",
             "Nothing dropped",
             "A show you gave up on can sit here, out of the way.",
+        ),
+        "hidden" => (
+            "eye-off",
+            "Nothing hidden",
+            "Shows you hide from Home wait here. Open the + on a poster to hide one, or to bring it back.",
         ),
         _ => (
             "list",
@@ -226,14 +239,15 @@ mod tests {
             episodes: Some(12),
             ..Media::default()
         };
-        assert_eq!(stage(&media, Some(&LibraryEntry::default())), "new");
+        assert_eq!(stage(&media, Some(&LibraryEntry::default()), false), "new");
         assert_eq!(
             stage(
                 &media,
                 Some(&LibraryEntry {
                     progress: 4,
                     ..LibraryEntry::default()
-                })
+                }),
+                false
             ),
             "watching"
         );
@@ -243,9 +257,24 @@ mod tests {
                 Some(&LibraryEntry {
                     progress: 12,
                     ..LibraryEntry::default()
-                })
+                }),
+                false
             ),
             "done"
         );
+    }
+
+    #[test]
+    fn a_started_show_is_in_the_library_and_a_hidden_one_only_under_hidden() {
+        let mut saved = PersistentState::default();
+        let show = |id| Media { id, status: Some("RELEASING".into()), ..Media::default() };
+        saved.playback.insert(1, crate::state::PlaybackProgress { ep: 1, t: 60., dur: 1400., at: 0 });
+        saved.hidden.insert(2);
+        assert_eq!(saved.library_ids(), [1]);
+        assert_eq!(shown_ids(&saved), [1, 2]);
+        assert!(in_filter(&show(1), "all", &saved) && in_filter(&show(1), "watching", &saved));
+        assert!(in_filter(&show(2), "hidden", &saved) && !in_filter(&show(2), "all", &saved));
+        saved.continue_hidden.insert(1);
+        assert!(saved.library_ids().is_empty());
     }
 }

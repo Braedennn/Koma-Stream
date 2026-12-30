@@ -1,8 +1,8 @@
 import { api, mediaByIds } from '../api.js';
-import { readJournal, readProgress, remoteContinueMap, shelvedOut, watchedIds, watchedMap, continueHidden } from '../store.js';
+import { hiddenIds, isHidden, readJournal, readProgress, remoteContinueMap, shelvedOut, watchedIds, watchedMap, continueHidden } from '../store.js';
 import { continueWatching, watchedShows } from '../continuing.js';
 import { genreWeights, rankCandidates, topGenres } from '../taste.js';
-import { $, airedCount, cap, card, genreTile, hero, initHero, initRails, latestNote, rankCard, row, setTitle, skRow } from '../ui.js';
+import { $, $$, airedCount, cap, card, genreTile, hero, initHero, initRails, latestNote, rankCard, row, setTitle, skRow } from '../ui.js';
 
 export async function home(root, { alive }) {
   setTitle();
@@ -13,7 +13,8 @@ export async function home(root, { alive }) {
   if (!alive()) return;
   const now = `${cap(d.season.season)} ${d.season.year}`;
   const next = `${cap(d.nextSeason.season)} ${d.nextSeason.year}`;
-  const pool = d.trending || d.airing || [];
+  const shown = list => list.filter(a => !isHidden(a.id));
+  const pool = shown(d.trending || d.airing || []);
   const withBanner = pool.filter(a => a.bannerImage);
   const spotlight = (withBanner.length >= 3 ? withBanner : pool).slice(0, 7);
   if (!spotlight.length) document.documentElement.classList.remove('has-hero');
@@ -24,10 +25,10 @@ export async function home(root, { alive }) {
       <div id="continue" hidden></div>
       <div id="foryou" hidden></div>
       <div id="latest" hidden></div>
-      ${d.trending ? row({ title: 'Trending now', sub: 'What everyone is watching this week.', link: '/browse?sort=TRENDING_DESC', body: d.trending.map(a => card(a)).join('') }) : ''}
-      ${d.airing ? row({ title: `${now} season`, sub: 'Airing right now, most popular first.', link: `/browse?season=${d.season.season}&year=${d.season.year}`, body: d.airing.map(a => card(a)).join('') }) : ''}
-      ${d.top ? row({ title: 'Top 10 of all time', sub: 'The highest rated anime on AniList.', link: '/browse?sort=SCORE_DESC', wide: true, body: d.top.map(rankCard).join('') }) : ''}
-      ${d.upcoming ? row({ title: `Coming ${next}`, sub: 'Next season’s most anticipated shows.', link: `/browse?season=${d.nextSeason.season}&year=${d.nextSeason.year}`, body: d.upcoming.map(a => card(a)).join('') }) : ''}
+      ${d.trending ? row({ title: 'Trending now', sub: 'What everyone is watching this week.', link: '/browse?sort=TRENDING_DESC', body: shown(d.trending).map(a => card(a)).join('') }) : ''}
+      ${d.airing ? row({ title: `${now} season`, sub: 'Airing right now, most popular first.', link: `/browse?season=${d.season.season}&year=${d.season.year}`, body: shown(d.airing).map(a => card(a)).join('') }) : ''}
+      ${d.top ? row({ title: 'Top 10 of all time', sub: 'The highest rated anime on AniList.', link: '/browse?sort=SCORE_DESC', wide: true, body: d.top.map((a, i) => (isHidden(a.id) ? '' : rankCard(a, i))).join('') }) : ''}
+      ${d.upcoming ? row({ title: `Coming ${next}`, sub: 'Next season’s most anticipated shows.', link: `/browse?season=${d.nextSeason.season}&year=${d.nextSeason.year}`, body: shown(d.upcoming).map(a => card(a)).join('') }) : ''}
       ${d.genres.length ? `<section class="row">
         <div class="row-head"><h2 class="section-title">Browse by genre<span>Jump straight into what you’re in the mood for.</span></h2></div>
         <div class="genre-grid">${d.genres.map(genreTile).join('')}</div>
@@ -39,11 +40,30 @@ export async function home(root, { alive }) {
   continueRail($('#continue', root), alive);
   forYou($('#foryou', root), alive);
   latestRail($('#latest', root), alive);
+
+  // A show hidden from here leaves at once.
+  const onHidden = () => {
+    if (!alive()) return off();
+    if ($$('.hero [data-list]', root).some(b => isHidden(Number(b.dataset.list)))) { off(); home(root, { alive }); return; }
+    for (const b of $$('.card [data-shelf-open]', root)) {
+      if (!isHidden(Number(b.dataset.shelfOpen))) continue;
+      const track = b.closest('.track');
+      (b.closest('.rank-card') || b.closest('.card')).remove();
+      if (track && !$('.card', track)) track.closest('section.row')?.remove();
+    }
+  };
+  const off = () => {
+    removeEventListener('koma:hidden', onHidden);
+    removeEventListener('koma:route', off);
+  };
+  addEventListener('koma:hidden', onHidden);
+  addEventListener('koma:route', off, { once: true });
 }
 
 /* "Latest releases" — loads on its own, so the page never waits for it. */
 async function latestRail(slot, alive) {
-  const { media } = await api('/latest').catch(() => ({ media: [] }));
+  const latest = await api('/latest').catch(() => ({ media: [] }));
+  const media = latest.media.filter(a => !isHidden(a.id));
   if (!alive() || !media.length) return;
   slot.insertAdjacentHTML('afterend', row({
     title: 'Latest releases', sub: 'New episodes from the past week.', link: '/latest',
@@ -73,7 +93,7 @@ async function continueRail(slot, alive) {
     const journal = readJournal();
     const progress = readProgress();
     const remote = remoteContinueMap();
-    const hidden = continueHidden();
+    const hidden = new Set([...continueHidden(), ...hiddenIds()]);
     const ids = watchedShows({ journal, progress, remote }).filter(id => !hidden.has(id));
     if (!ids.length) { rendered()?.remove(); return; }
     let media;
@@ -139,7 +159,7 @@ async function forYou(slot, alive) {
     for (const a of p.value.media || []) {
       if (seen.has(a.id)) continue;
       seen.add(a.id);
-      if (mine.has(a.id) || a.status === 'NOT_YET_RELEASED') continue;
+      if (mine.has(a.id) || isHidden(a.id) || a.status === 'NOT_YET_RELEASED') continue;
       if ((a.averageScore || 0) < 60) continue;
       candidates.push(a);
     }

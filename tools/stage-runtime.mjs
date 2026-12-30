@@ -87,6 +87,7 @@ function stageSite() {
   mkdirSync(data, { recursive: true });
   for (const name of ['dubindex.json', 'audio.json']) {
     const cached = join(repo, '.data', name);
+    if (name === 'dubindex.json' && existsSync(cached) && !JSON.parse(readFileSync(cached, 'utf8')).ids?.length) throw new Error(`${cached} is empty: run Koma once so it can read the catalogue`);
     if (existsSync(cached)) copy(cached, join(data, name));
     else writeFileSync(join(data, name), '{}');
   }

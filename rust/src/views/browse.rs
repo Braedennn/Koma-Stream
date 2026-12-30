@@ -45,7 +45,7 @@ impl From<BrowseOptions> for BrowseFilters {
         Self {
             search: options.search,
             genre: options.genre,
-            tag: String::new(),
+            tag: options.tag,
             language: options.language,
             year: options.year,
             season: options.season,
@@ -1171,7 +1171,7 @@ fn heading_for(filters: &BrowseFilters) -> String {
     }
 }
 
-fn metadata_options(
+pub(super) fn metadata_options(
     request: &Resource<Result<Value, ApiError>>,
     key: &str,
     fallback: &[String],

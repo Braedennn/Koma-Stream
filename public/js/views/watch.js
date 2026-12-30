@@ -3,7 +3,7 @@
 // never torn down between episodes, so fullscreen and playback carry over.
 import { api, airingSchedule, episodeFlags, seasonChain, sourceEpisodes } from '../api.js';
 import { nextPlayable, sleepStops, upNext } from '../autoplay.js';
-import { addToList, readProgress, setWatched, watchedSet, writeProgress, journalEpisode, showInContinue } from '../store.js';
+import { addToList, readProgress, resumePoint, setWatched, watchedSet, writeProgress, journalEpisode, showInContinue } from '../store.js';
 import { $, $$, big, card, episodeIndex, episodeTag, esc, icon, img, initRails, listBtn, name, plain, row, setTitle, toast, when, ytId } from '../ui.js';
 import { Player, ccLangPref, ensureHls, getPref, setPref } from '../player.js';
 import { streamWatch, getAudioPref, getDubLanguage, setAudioPref, setDubLanguage, initAudioBadges, audioCounts, dubLanguageName, normalizeDubLang } from '../streaming.js';
@@ -31,12 +31,14 @@ export async function watch(root, { params: [id], query, alive }) {
   const wantType = query.get('type') === 'dub' || query.get('type') === 'sub' ? query.get('type') : getAudioPref();
   const wantDubLang = query.get('type') === 'dub' ? normalizeDubLang(query.get('dubLang')) : getDubLanguage();
   const asked = Number(query.get('ep'));
-  // Only the explicit Continue link supplies a position. Start its
-  // lookup here so the player shares it while the episode list loads.
-  let askedAt = Math.max(0, Number(query.get('t')) || 0);
+  // Where this arrival starts: the position the link names (0 is "from the
+  // start"), or else where the show was left. Start its lookup here so the
+  // player shares it while the episode list loads.
+  let arrival = query.has('t') ? { ep: asked, t: Number(query.get('t')) || 0 } : resumePoint(id);
+  const resumes = n => arrival?.ep === n && arrival.t > 20;
   if (asked) streamWatch({
     anilistId: Number(id), ep: asked, type: wantType, dubLang: wantDubLang, source: 'anikoto',
-    ms: askedAt > 20 ? 30000 : undefined,
+    ms: resumes(asked) ? 30000 : undefined,
   }).catch(() => {});
 
   // Leaving the page stops the player and drops any stream still resolving.
@@ -468,7 +470,7 @@ export async function watch(root, { params: [id], query, alive }) {
       if (seq === loadSeq && alive()) p.busyNote('Still looking for a stream…');
     }, 20000);
     p.busyNote('');
-    const resuming = ep.n === asked && askedAt > 20;
+    const resuming = resumes(ep.n);
     try {
       r = await streamWatch({ anilistId: a.id, ep: ep.n, type, dubLang,
         source: 'anikoto', avoidServer: opts.avoidServer, fresh: opts.fresh,
@@ -543,15 +545,14 @@ export async function watch(root, { params: [id], query, alive }) {
       return;
     }
 
-    // Where an episode starts was decided on the title's own page, by the
-    // button that said so. That position belongs to the arrival alone: the
-    // episode the resume button pointed at. An episode that arrives by
-    // itself - autoplay into the next one, the next button, a deep link -
-    // starts from its beginning, and never inherits the last one's position.
+    // The position belongs to the arrival alone, and to the episode it was
+    // left in. An episode that arrives by itself - autoplay into the next
+    // one, the next button - starts from its beginning, and never inherits
+    // the last one's position.
     let resumeAt = 0;
     if (keepAt > 15) resumeAt = keepAt;
-    else if (askedAt > 20 && ep.n === asked) resumeAt = askedAt; // the resume button on the title's page
-    if (ep.n === asked) askedAt = 0; // one arrival, one resume; never reused on a later visit
+    else if (resuming) resumeAt = arrival.t;
+    arrival = null; // one arrival, one resume
     const downloaded = downloadedSubs.get(`${a.id}:${ep.n}`);
     currentServer = r.server || '';
     heardLang = r.dubLang || 'en';
@@ -623,7 +624,7 @@ export async function watch(root, { params: [id], query, alive }) {
     type = typeForNextEpisode();
     audio = null;
     epNoDub = false;
-    askedAt = 0;
+    arrival = null;
     prefetched = '';
     related = null;
     relatedFor = 0;

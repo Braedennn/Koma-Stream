@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { browseManga, mapManga, mangaChapters, mangaChapter, mangaCover, mangaDetails, mangaPage } from './manga.js';
+import { browseManga, mapManga, mangaChapters, mangaChapter, mangaCover, mangaDetails, mangaPage, mangaTags } from './manga.js';
 
 const realFetch = globalThis.fetch;
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -41,6 +41,21 @@ test('catalogue maps MangaDex titles and keeps search parameters manga-specific'
   assert.match(result.media[0].coverExternal, /^https:\/\/uploads\.mangadex\.org\/covers\//);
   assert.equal(result.pageInfo.hasNextPage, true);
   assert.equal(result.pageInfo.next, 3);
+});
+
+test('the tag filter asks MangaDex for every picked tag and refuses unknown ones', async t => {
+  let requested;
+  useFetch(t, async url => {
+    if (new URL(url).pathname === '/manga/tag') {
+      return json({ result: 'ok', data: ['Romance', 'Action', 'Loli'].map((en, n) => ({ id: uuid(70 + n), attributes: { name: { en } } })) });
+    }
+    requested = new URL(url);
+    return json({ result: 'ok', data: [], total: 0 });
+  });
+  assert.deepEqual(await mangaTags(), { tags: ['Action', 'Romance'] });
+  await browseManga(new URLSearchParams('tag=Action,Romance'));
+  assert.deepEqual(requested.searchParams.getAll('includedTags[]'), [uuid(71), uuid(70)]);
+  await assert.rejects(browseManga(new URLSearchParams('tag=Nope')), { status: 400 });
 });
 
 test('English display titles keep an existing English title and otherwise use the English alternative', () => {

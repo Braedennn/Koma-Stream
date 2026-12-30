@@ -67,6 +67,7 @@ const bundledData = join(project, 'koma', 'server', 'data');
 mkdirSync(bundledData, { recursive: true });
 for (const name of ['dubindex.json', 'audio.json']) {
   const source = join(repo, '.data', name);
+  if (name === 'dubindex.json' && existsSync(source) && !JSON.parse(readFileSync(source, 'utf8')).ids?.length) throw new Error(`${source} is empty: run Koma once so it can read the catalogue`);
   if (existsSync(source)) cpSync(source, join(bundledData, name));
 }
 

@@ -78,14 +78,23 @@ const checks = {
   'Anikoto, sub': () => video('anikoto', FRIEREN, 1, 'sub'),
   'Anikoto, dub': () => video('anikoto', FRIEREN, 1, 'dub'),
   'AnimeHeaven': () => video('animeheaven', FRIEREN, 1, 'sub'),
+  'AniWorld, German dub': async () => { // Koma has already played its first piece when it answers
+    const r = await json(`/api/stream/watch?source=anikoto&anilistId=${FRIEREN}&ep=1&type=dub&dubLang=de`);
+    if (r.server !== 'Vidmoly') throw new Error('no German dub');
+  },
   'MangaDex': () => manga('mangadex', EMINENCE_MANGA),
   'WeebCentral': () => manga('weebcentral', FRIEREN_MANGA),
   'Atsumaru': () => manga('atsumaru', FRIEREN_MANGA),
 };
 
+// These answer viewers but not GitHub's servers, so a 403 there says nothing.
+const REFUSE_GITHUB = new Set(['WeebCentral', 'Atsumaru']);
 const failing = async names => (await Promise.all(names.map(async name => {
   try { await checks[name](); say(`ok    ${name}`); return null; }
-  catch (error) { say(`FAIL  ${name}: ${error.message}`); return [name, error.message]; }
+  catch (error) {
+    if (process.env.GITHUB_ACTIONS && REFUSE_GITHUB.has(name) && /status 403/.test(error.message)) { say(`skip  ${name}: it refuses GitHub's servers`); return null; }
+    say(`FAIL  ${name}: ${error.message}`); return [name, error.message];
+  }
 }))).filter(Boolean);
 
 let broken = await failing(Object.keys(checks));

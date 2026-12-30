@@ -307,6 +307,7 @@ fn AnimeHero(
                         p { class: "d-alt", lang: "ja", {native.to_owned()} }
                     }
                     HeroChips { raw: raw.clone(), audio }
+                    TagChips { tags: tag_names(&raw, 8), class: "chips d-tags" }
                     if !description.is_empty() { p { class: "d-syn clamp", {description} } }
                     HeroActions { raw: raw.clone(), selected_tab, trailer_playing, library_open }
                     if !context.television { MyTake { id: media.id } }
@@ -381,6 +382,41 @@ fn HeroChips(raw: Value, audio: Option<AudioBadge>) -> Element {
     }
 }
 
+/// The show's tags without spoilers: who it is made for first, then the strongest.
+fn tag_names(raw: &Value, limit: usize) -> Vec<String> {
+    let mut names = raw["tags"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|tag| tag["isMediaSpoiler"] != true)
+        .filter_map(|tag| tag["name"].as_str().map(ToOwned::to_owned))
+        .collect::<Vec<_>>();
+    names.sort_by_key(|name| !matches!(name.as_str(), "Shounen" | "Shoujo" | "Seinen" | "Josei" | "Kids"));
+    names.truncate(limit);
+    names
+}
+
+#[component]
+fn TagChips(tags: Vec<String>, class: String, #[props(default)] style: String) -> Element {
+    let context = use_context::<AppContext>();
+    if tags.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        div { class, style, aria_label: "Tags",
+            for tag in tags {
+                {
+                    let route = Route::Browse(BrowseOptions { tag: tag.clone(), ..BrowseOptions::default() });
+                    let href = route.href();
+                    rsx! {
+                        a { class: "chip", href, onclick: move |event| { event.prevent_default(); context.navigate(route.clone()); }, {tag} }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 fn HeroActions(
     raw: Value,
@@ -425,7 +461,7 @@ fn HeroActions(
     let secondary = resume.as_ref().map(|slot| Route::Watch {
         anime_id: id,
         episode: slot.ep,
-        at: None,
+        at: Some(0),
     });
     let primary_href = primary
         .as_ref()
@@ -745,19 +781,7 @@ fn OverviewPanel(raw: Value, playing: Signal<bool>) -> Element {
         .filter(|text| !text.is_empty())
         .unwrap_or_else(|| "No synopsis yet.".into());
     let trailer = media.youtube_trailer().map(ToOwned::to_owned);
-    let tags = raw
-        .get("tags")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|tag| {
-            !tag.get("isMediaSpoiler")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-        })
-        .take(14)
-        .cloned()
-        .collect::<Vec<_>>();
+    let tags = tag_names(&raw, 14);
     let streams = raw
         .get("externalLinks")
         .and_then(Value::as_array)
@@ -802,11 +826,7 @@ fn OverviewPanel(raw: Value, playing: Signal<bool>) -> Element {
                 if !tags.is_empty() {
                     section {
                         h2 { class: "section-title", "Tags" }
-                        div { class: "chips", style: "margin:0",
-                            for tag in tags {
-                                span { class: "chip", {tag.get("name").and_then(Value::as_str).unwrap_or("").to_owned()} }
-                            }
-                        }
+                        TagChips { tags, class: "chips", style: "margin:0" }
                     }
                 }
             }

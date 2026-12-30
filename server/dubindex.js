@@ -50,7 +50,7 @@ async function load() {
   for (const file of [FILE, SEED_FILE]) {
     try {
       const candidate = JSON.parse(await readFile(file, 'utf8'));
-      if (!candidate || !Array.isArray(candidate.ids)) continue;
+      if (!candidate?.ids?.length) continue; // an empty list was a failed scan, not a catalogue without dubs
       if (!raw || Number(candidate.at) > Number(raw.at)) raw = candidate;
     } catch { /* no file yet, or a corrupt one */ }
   }
@@ -158,6 +158,9 @@ async function scan() {
     }
     await sleep(PACE_MS);
   }
+
+  // A catalogue that is down answers with nothing. That must not replace a good list.
+  if (!foundIds.size || foundIds.size < ids.size / 2) throw new Error(`the catalogue gave ${foundIds.size} shows, there were ${ids.size}`);
 
   ids = foundIds;
   names = foundNames;

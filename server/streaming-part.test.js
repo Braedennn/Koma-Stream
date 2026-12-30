@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { continuedSeasonOffset, continuedSpecialOffset, entryHoldsPart, namedLikePart, readFlags } from './streaming.js';
+import { continuedSeasonOffset, continuedSpecialOffset, entryHoldsPart, namedLikePart, readFlags, restOffset } from './streaming.js';
 import { parseTitle } from './part-map.js';
 
 const special = { idMal: 51535, format: 'SPECIAL', episodes: 1 };
@@ -11,6 +11,16 @@ const mergedSpecial = {
     { num: 2, mal: 51535 },
   ],
 };
+
+test('a season the site keeps in two entries goes on in the second one', () => {
+  const words = ['Last Chance', 'Archimedes', 'Meeting the Traveler', 'Funky!', 'All In', 'The End of Dawn'];
+  const media = { episodes: 6, streamingEpisodes: words.map((w, i) => ({ title: `Episode ${i + 1} - ${w}` })).reverse() };
+  const entry = list => list.map((title, i) => ({ num: i + 1, title }));
+  const have = entry(words.slice(0, 2));
+  assert.equal(restOffset(media, have, entry(words.slice(2))), 2);
+  assert.equal(restOffset(media, have, entry(['One', 'Two', 'Three', 'Four'])), -1); // another show's episodes
+  assert.equal(restOffset(media, have, entry(words.slice(2, 5))), -1); // not all that is missing
+});
 
 test('a one-episode special can start a merged Anikoto entry with the same MAL id', () => {
   assert.equal(entryHoldsPart(special, mergedSpecial), true);

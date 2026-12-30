@@ -22,6 +22,7 @@ pub(crate) use home::ContinueCard;
 pub use latest::Latest;
 pub(crate) use latest::{LatestCard, LatestRow};
 pub use library::Library;
+pub(crate) use library::stage;
 pub use manga::Manga;
 pub use manga_detail::MangaDetails;
 pub use reader::MangaReader;

@@ -1,5 +1,5 @@
 // Formatting helpers and shared UI components: cards, rows, hero, dropdowns, episode index.
-import { inLibrary, inList, shelfOf, SHELVES, watchedSet } from './store.js';
+import { inList, placeOf, shelfOf, SHELVES, watchedSet } from './store.js';
 import { icon } from './icons.js';
 import { isLitePhone, motionAllowed } from './motion.js';
 
@@ -79,17 +79,26 @@ export function errorBox(el, err, retry) {
 /* ---------- my list buttons ---------- */
 export const listBtn = id => `<button class="btn btn-ghost" type="button" data-list="${id}" aria-pressed="${inList(id)}">${listBtnInner(inList(id))}</button>`;
 const listBtnInner = on => `${icon(on ? 'check' : 'plus')}<span>${on ? 'In my list' : 'My list'}</span>`;
-// The + on a poster opens the library menu: My list, or one of the shelves.
-export const quickBtn = id => `<button class="quick" type="button" data-list="${id}" data-shelf-open="${id}" aria-pressed="${inLibrary(id)}" aria-expanded="false" aria-haspopup="menu" aria-label="${inLibrary(id) ? 'In your library' : 'Add to your library'}" title="${inLibrary(id) ? 'In your library' : 'Add to your library'}">${icon(inLibrary(id) ? 'check' : 'plus')}</button>`;
+// The button on a poster opens the library menu, and shows where the show sits:
+// the icon of its shelf, a bookmark for My list, a + when it is on neither.
+const quickMark = (id, total) => {
+  const at = placeOf(id, total);
+  const shelf = SHELVES.find(s => s.id === at);
+  return { on: Boolean(at), icon: icon(shelf?.icon || (at ? 'bookmark' : 'plus')), say: shelf?.label || (at ? 'In your library' : 'Add to your library') };
+};
+export const quickBtn = a => {
+  const total = a.status === 'FINISHED' ? airedCount(a) : 0;
+  const mark = quickMark(a.id, total);
+  return `<button class="quick" type="button" data-list="${a.id}" data-shelf-open="${a.id}" data-total="${total}" aria-pressed="${mark.on}" aria-expanded="false" aria-haspopup="menu" aria-label="${mark.say}" title="${mark.say}">${mark.icon}</button>`;
+};
 export function syncListButton(b) {
   const id = Number(b.dataset.list);
   if (b.hasAttribute('data-shelf-open')) {
-    const inLib = inLibrary(id);
-    b.setAttribute('aria-pressed', inLib);
-    b.innerHTML = icon(inLib ? 'check' : 'plus');
-    const say = inLib ? 'In your library' : 'Add to your library';
-    b.setAttribute('aria-label', say);
-    b.title = say;
+    const mark = quickMark(id, Number(b.dataset.total) || 0);
+    b.setAttribute('aria-pressed', mark.on);
+    b.innerHTML = mark.icon;
+    b.setAttribute('aria-label', mark.say);
+    b.title = mark.say;
     return;
   }
   const on = inList(id);
@@ -137,7 +146,7 @@ export function card(a, { progress = false, note = '', seen: seenIn = null, dism
   if (globalThis.KomaAndroid?.render && (television || !play)) { // the native card opens the player only for `progress`
     const html = KomaAndroid.render(JSON.stringify({
       kind: 'card', id: Number(a.id), title: name(a), progress, dismiss, details: tvLines.map(String),
-      image: img(a.coverImage?.large || big(a), '', posterSet(a)), quick: quickBtn(a.id),
+      image: img(a.coverImage?.large || big(a), '', posterSet(a)), quick: quickBtn(a),
       score: s, soon: a.status === 'NOT_YET_RELEASED', format: pretty(a.format), trailer: yt,
       percent: progress && total ? String(Math.min(100, (seen / total) * 100)) : '',
       meta: meta(studio(a), (a.genres || [])[0]), line: String(line),
@@ -155,7 +164,7 @@ export function card(a, { progress = false, note = '', seen: seenIn = null, dism
         ${progress && total ? `<span class="bar"><i style="width:${Math.min(100, (seen / total) * 100)}%"></i></span>` : ''}
       </a>
       <div class="aud-row" data-audio-badge="${a.id}" aria-hidden="true"></div>
-      ${quickBtn(a.id)}
+      ${quickBtn(a)}
       ${dismiss ? `<button class="card-x" type="button" data-continue-remove="${a.id}" aria-label="Take ${esc(name(a))} out of Continue watching" title="Take out of Continue watching">${icon('x')}</button>` : ''}
       <div class="card-hover">${s ? `<b>${icon('star')}${s}</b>` : ''}<span>${esc(meta(studio(a), (a.genres || [])[0]))}</span></div>
     </div>

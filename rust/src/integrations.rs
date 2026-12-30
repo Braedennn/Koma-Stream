@@ -145,7 +145,7 @@ pub(crate) fn use_integrations() {
             loop {
                 let now = chrono::Utc::now().timestamp();
                 if context.state.peek().saved.settings.preferred_audio == "dub" {
-                    let ids = json!(account.library.peek().library.iter().filter(|(_, entry)| entry.in_library()).map(|(id, _)| *id).collect::<Vec<_>>());
+                    let ids = json!(account.library.peek().library_ids());
                     document::eval(&format!("window.komaFeatures?.dubs({ids})"));
                 }
                 if let Ok(data) = context

@@ -477,6 +477,12 @@ function onOver(e) {
   // The pointer is on the strip under the trailer: the preview stays up, so
   // the buttons can be reached.
   if (e.target.closest?.('.kp-preview')) return;
+  // On the buttons and the info line of a poster, or with its menu open, the
+  // pointer is there to do something: a trailer would only get in the way.
+  if (e.target.closest?.('.quick, .card-x, .card-hover, .shelf-menu') || document.querySelector('.shelf-menu')) {
+    if (live || hover || epRow) stopPreviews();
+    return;
+  }
   over(e.target);
 }
 

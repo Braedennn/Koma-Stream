@@ -9,14 +9,15 @@
 // opened it, because a poster card lives in a scrolling rail and a menu that
 // scrolls with it is a menu that ends up off screen.
 import { icon } from './icons.js';
-import { inList, setShelf, shelfOf, toggleList, writeProgress, SHELVES } from './store.js';
+import { inList, isHidden, markedShelf, setShelf, shelfOf, toggleHidden, toggleList, writeProgress, SHELVES } from './store.js';
 import { toast } from './ui.js';
 
-// My list, then every shelf — read from the store so the menu and the shelves
-// can never drift apart.
+// My list, every shelf — read from the store so the menu and the shelves can
+// never drift apart — and hiding the show from Home.
 const ITEMS = [
   { id: 'list', label: 'My list', icon: 'bookmark' },
   ...SHELVES.map(s => ({ id: s.id, label: s.label, icon: s.icon })),
+  { id: 'hidden', label: 'Hide from Home', icon: 'eye-off' },
 ];
 
 const label = k => ITEMS.find(i => i.id === k)?.label || k;
@@ -72,10 +73,10 @@ function build(id) {
   el.className = 'shelf-menu';
   el.setAttribute('role', 'menu');
   el.setAttribute('aria-label', 'Add to your library');
-  const shelf = shelfOf(id);
+  const shelf = markedShelf(id);
   el.innerHTML = `<p>Add to library</p>${ITEMS.map(it => {
-    const on = it.id === 'list' ? inList(id) : it.id === shelf;
-    const role = it.id === 'list' ? 'menuitemcheckbox' : 'menuitemradio';
+    const on = it.id === 'list' ? inList(id) : it.id === 'hidden' ? isHidden(id) : it.id === shelf;
+    const role = it.id === 'list' || it.id === 'hidden' ? 'menuitemcheckbox' : 'menuitemradio';
     return `<button type="button" role="${role}" aria-checked="${on}" data-shelf-item="${it.id}">
       <span class="lead">${icon(it.icon)}</span><span class="lbl">${it.label}</span><span class="tick">${icon('check')}</span></button>`;
   }).join('')}`;
@@ -86,6 +87,10 @@ function build(id) {
 export function applyShelfItem(item, id) {
   if (item === 'list') {
     toast(toggleList(id) ? 'Added to My list' : 'Removed from My list');
+    return;
+  }
+  if (item === 'hidden') {
+    toast(toggleHidden(id) ? 'Hidden from Home. Find it under Hidden in your Library' : 'Shown on Home again');
     return;
   }
   const was = shelfOf(id);

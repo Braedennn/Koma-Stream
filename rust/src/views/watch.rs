@@ -138,6 +138,9 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
     let restore_paused = restore.paused;
     let mut checkpoint = use_signal(|| 0.0_f64);
     let mut initial_load = use_signal(|| true);
+    // Where the show was left, unless the link names a position (0 is "from the start").
+    let left_at = use_hook(|| context.state.peek().saved.playback.get(&anime_id)
+        .filter(|slot| at.is_none() && slot.resumable()).map(|slot| (slot.ep, slot.t as u32)));
     let mut previous_number = use_signal(|| episode);
     use_effect(move || {
         let number = current_episode();
@@ -375,7 +378,8 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
         search_subtitles.set(false);
         selected_subtitle.set(-2);
         let saved = context.state.peek().saved.settings.clone();
-        let first = *initial_load.peek() && number == episode;
+        let arriving = *initial_load.peek();
+        let first = arriving && number == episode;
         initial_load.set(false);
         let resume_at = if let Some(position) = recovered_at {
             position
@@ -384,7 +388,8 @@ pub fn Watch(anime_id: i64, episode: u32, at: Option<u32>) -> Element {
         } else if first && restore_paused.is_some() {
             at.unwrap_or_default() as f64
         } else {
-            resume_position(at.filter(|_| first))
+            resume_position(at.filter(|_| first)
+                .or(left_at.filter(|(ep, _)| arriving && *ep == number).map(|(_, seconds)| seconds)))
         };
         start_position.set(resume_at);
         let config = json!({
@@ -1632,7 +1637,9 @@ pub(crate) fn episode_index(raw: &Value, media: &Media, schedule: &[Value], sour
         .next_airing_episode
         .as_ref()
         .map(|next| next.episode.saturating_sub(1))
-        .unwrap_or(0);
+        .unwrap_or(0)
+        // AniList numbers some later seasons on from the last one: 25-48 for 24 episodes.
+        .max(declared);
     let highest = named
         .keys()
         .chain(sources.keys())
@@ -1877,6 +1884,13 @@ mod tests {
         assert_eq!(resume_position(None), 0.0);
         assert_eq!(resume_position(Some(20)), 0.0);
         assert_eq!(resume_position(Some(80)), 80.0);
+    }
+
+    #[test]
+    fn a_season_numbered_on_from_the_last_one_keeps_its_own_length() {
+        let raw = json!({ "streamingEpisodes": [{ "title": "Episode 48 - The Beginning" }] });
+        let media = Media { episodes: Some(24), ..Media::default() };
+        assert_eq!(episode_index(&raw, &media, &[], &json!({})).len(), 24);
     }
 
     #[test]

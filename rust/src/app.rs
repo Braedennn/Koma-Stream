@@ -10,6 +10,8 @@ use dioxus::prelude::*;
 pub struct BrowseOptions {
     pub search: String,
     pub genre: String,
+    #[serde(default)]
+    pub tag: String,
     pub year: String,
     pub season: String,
     pub format: String,
@@ -23,6 +25,7 @@ impl Default for BrowseOptions {
         Self {
             search: String::new(),
             genre: String::new(),
+            tag: String::new(),
             year: String::new(),
             season: String::new(),
             format: String::new(),
@@ -53,6 +56,7 @@ impl BrowseOptions {
         for (key, value) in [
             ("search", &self.search),
             ("genre", &self.genre),
+            ("tag", &self.tag),
             ("year", &self.year),
             ("season", &self.season),
             ("format", &self.format),

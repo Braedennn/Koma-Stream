@@ -1,5 +1,5 @@
 import { api, airingSchedule, episodeFlags, sourceEpisodes, seasonChain, watchOrder } from '../api.js';
-import { addRewatch, readProgress, setNote, setScore, setTags, take, watchedSet } from '../store.js';
+import { addRewatch, readProgress, resumePoint, setNote, setScore, setTags, take, watchedSet } from '../store.js';
 import { fmt } from '../player.js';
 import { getAudioPref, getDubLanguage, streamWatch } from '../streaming.js';
 import { isLitePhone, motionAllowed } from '../motion.js';
@@ -26,13 +26,15 @@ export async function anime(root, { params: [id], query, alive }) {
   const yt = ytId(a);
   const rank = (a.rankings || []).find(r => r.type === 'RATED' && r.allTime);
   const desc = plain(a.description);
+  const tags = tagsOf(a);
   const seen = watchedSet(a.id);
   // Where the viewer last stopped, while it is still mid-episode: the details
   // page offers the resume itself - which episode, and how far into it - so
   // the choice of where to start is made on a page that can explain it,
   // instead of asked as a question over a video.
   const slot = readProgress()[a.id];
-  const resume = slot && slot.ep && slot.t > 20 && slot.dur - slot.t > 30 && !seen.has(slot.ep) ? slot : null;
+  const left = resumePoint(a.id);
+  const resume = left && !seen.has(left.ep) ? left : null;
   const cast = a.characters?.edges || [];
   const tv = document.documentElement.classList.contains('tv');
   // Everything but anime links to another site, which a television cannot come back from.
@@ -81,11 +83,12 @@ export async function anime(root, { params: [id], query, alive }) {
             ${tv ? (a.genres || []).slice(0, 3).map(g => `<span class="chip">${esc(g)}</span>`).join('') // on a television a link here is one more thing between the remote and the watch button
               : (a.genres || []).map(g => `<a class="chip" href="/browse?genre=${encodeURIComponent(g)}">${esc(g)}</a>`).join('')}
           </div>
+          ${tags.length ? `<div class="chips d-tags" aria-label="Tags">${tags.slice(0, tv ? 5 : 8).map(t => (tv ? `<span class="chip">${esc(t.name)}</span>` : tagLink(t))).join('')}</div>` : ''}
           ${desc ? `<p class="d-syn clamp">${esc(desc.replace(/\s*\n+\s*/g, ' '))}</p>` : ''}
           <div class="d-actions">
             ${startable ? (resume
               ? `<a class="btn btn-primary" href="/watch/${a.id}?ep=${resume.ep}&t=${Math.round(resume.t)}">${icon('play')}Continue Episode ${resume.ep} at ${fmt(resume.t)}</a>
-                 <a class="btn btn-ghost" href="/watch/${a.id}?ep=${resume.ep}">${tv ? 'Start over' : `Episode ${resume.ep} from the start`}</a>`
+                 <a class="btn btn-ghost" href="/watch/${a.id}?ep=${resume.ep}&t=0">${tv ? 'Start over' : `Episode ${resume.ep} from the start`}</a>`
               : `<a class="btn btn-primary" href="/watch/${a.id}">${icon('play')}${seen.size ? 'Continue watching' : 'Watch now'}</a>`) : ''}
             ${listBtn(a.id)}
             ${yt && !tv ? `<button class="btn btn-ghost" type="button" data-trailer>${icon('film')}Trailer</button>` : ''}
@@ -179,6 +182,11 @@ function trailer(id, title) {
 const starsHTML = on => Array.from({ length: 10 }, (_, i) =>
   `<button type="button" class="star${i < on ? ' on' : ''}" data-star="${i + 1}" aria-label="${i + 1} of 10">${icon('star')}</button>`).join('');
 
+/** The show's tags without spoilers: who it is made for first, then the strongest. */
+const AUDIENCE = ['Shounen', 'Shoujo', 'Seinen', 'Josei', 'Kids'];
+const tagsOf = a => (a.tags || []).filter(t => !t.isMediaSpoiler)
+  .sort((x, y) => AUDIENCE.includes(y.name) - AUDIENCE.includes(x.name));
+const tagLink = t => `<a class="chip" href="/browse?tag=${encodeURIComponent(t.name)}">${esc(t.name)}</a>`;
 const tagChip = tag => `<span class="tagchip">${esc(tag)}<button type="button" data-untag="${esc(tag)}" aria-label="Remove ${esc(tag)}">${icon('x')}</button></span>`;
 
 /* My take: score, rewatches, tags, note — every touch saves to the store and pings
@@ -281,14 +289,14 @@ function overview(panel, a) {
     ['Popularity', a.popularity && `${a.popularity.toLocaleString()} members`],
     ['Favourites', a.favourites?.toLocaleString()],
   ].filter(f => f[1]);
-  const tags = (a.tags || []).filter(t => !t.isMediaSpoiler).slice(0, 14);
+  const tags = tagsOf(a).slice(0, 14);
   const desc = plain(a.description);
 
   panel.innerHTML = `<div class="overview">
     <div class="stack">
       ${yt ? `<section><h2 class="section-title">Trailer</h2>${trailer(yt, name(a))}</section>` : ''}
       <section><h2 class="section-title">Synopsis</h2><p class="d-syn" style="margin:0">${esc(desc || 'No synopsis yet.')}</p></section>
-      ${tags.length ? `<section><h2 class="section-title">Tags</h2><div class="chips" style="margin:0">${tags.map(t => `<span class="chip">${esc(t.name)}</span>`).join('')}</div></section>` : ''}
+      ${tags.length ? `<section><h2 class="section-title">Tags</h2><div class="chips" style="margin:0">${tags.map(t => (tv ? `<span class="chip">${esc(t.name)}</span>` : tagLink(t))).join('')}</div></section>` : ''}
     </div>
     <aside>
       ${tv ? '' : `<div class="box"><h3>Where to watch</h3>${streams.length

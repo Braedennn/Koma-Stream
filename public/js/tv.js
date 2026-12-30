@@ -12,7 +12,7 @@
 // the site is opened with ?tv=1.
 
 import { $, icon, card, syncListButton, esc } from './ui.js';
-import { inList, shelfOf, SHELVES } from './store.js';
+import { inList, isHidden, markedShelf, SHELVES } from './store.js';
 import { applyShelfItem } from './library.js';
 import { previewFocus, stopPreviews } from './preview.js';
 import { api } from './api.js';
@@ -922,12 +922,13 @@ function openLibrary(id, name = '') {
   const list = dlg.querySelector('.tv-menu-list');
   dlg.dataset.id = String(id);
   dlg.querySelector('#tv-lib-title').textContent = name ? `Add ${name} to your library` : 'Add to your library';
-  const shelf = shelfOf(id);
+  const shelf = markedShelf(id);
   const items = [
     { id: 'list', label: 'My list', on: inList(id) },
     ...SHELVES.map(s => ({ id: s.id, label: s.label, on: shelf === s.id })),
+    { id: 'hidden', label: 'Hide from Home', on: isHidden(id) },
   ];
-  list.innerHTML = items.map(it => `<button class="tv-menu-item" type="button" role="menuitem${it.id === 'list' ? 'checkbox' : 'radio'}" aria-checked="${it.on}" data-tv-lib="${it.id}">
+  list.innerHTML = items.map(it => `<button class="tv-menu-item" type="button" role="menuitem${it.id === 'list' || it.id === 'hidden' ? 'checkbox' : 'radio'}" aria-checked="${it.on}" data-tv-lib="${it.id}">
     <span class="lbl">${it.label}</span><span class="tick">${it.on ? icon('check') : ''}</span></button>`).join('');
   dlg.showModal();
   requestAnimationFrame(() => focusEl(list.querySelector('.tv-menu-item')));

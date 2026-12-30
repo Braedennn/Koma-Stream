@@ -14,6 +14,7 @@ import { savedStream } from './library.js';
 import { showData } from './show-data.js';
 import { withProviders, providerWatch } from './stream-providers.js';
 import { rest as restSite } from './site-limit.js';
+import { germanDub } from './aniworld.js';
 import { AUDIO_LANG, audioLanguageName, chooseAudio, dubLangs, normalizeDubLang, trackLang } from './audio-lang.js';
 import { anikotoCandidates, anikotoEntry, anikotoEpisodes, findProven, generic, heavenSearch, matchOffset, parseTitle, pickPart, samePart, searchTitle } from './part-map.js';
 
@@ -521,6 +522,39 @@ async function continuedSeasonPart(media, own) {
   return { slug: entry.slug, offset, episodes: entry.episodes.slice(offset).map((e, i) => ({ num: i + 1, title: e.title, dub: e.dub })) };
 }
 
+/**
+ * Where a second entry goes on when the first one stops too early, or -1.
+ *
+ * AniList can count one season where Anikoto keeps two entries (Tower of God
+ * season 2: 13 and 13). The second one is only used when it holds exactly the
+ * missing episodes and their titles line up with AniList's.
+ */
+export function restOffset(media, have, rest) {
+  const total = Number(media?.episodes) || 0;
+  if (!have?.length || !rest?.length || have.length + rest.length !== total) return -1;
+  if (!have.every((e, i) => Number(e.num) === i + 1)) return -1;
+  const named = new Map();
+  for (const e of media.streamingEpisodes || []) {
+    const [, n, title] = e.title.match(/^Episode\s+(\d+)\s*[-:–]\s*(.+)/i) || [];
+    if (n && !named.has(Number(n))) named.set(Number(n), title);
+  }
+  if (named.size !== total) return -1;
+  const mine = [...named].sort((a, b) => a[0] - b[0]).map(([, title], i) => ({ num: i + 1, title }));
+  return matchOffset(rest, mine) === have.length ? have.length : -1;
+}
+
+/** The entry that holds the episodes after `have`. ponytail: one more entry, not a chain of them. */
+async function restOfPart(media, have) {
+  const missing = (Number(media.episodes) || 0) - (have?.length || 0);
+  if (media.status !== 'FINISHED' || !have?.length || missing < 3) return null;
+  const found = await anikotoCandidates(media.title.english || media.title.romaji);
+  for (const c of found.filter(c => c.count === missing).slice(0, 4)) {
+    const episodes = await anikotoEpisodes(c.animeId, c.slug).catch(() => []);
+    if (restOffset(media, have, episodes) > 0) return { slug: c.slug, episodes };
+  }
+  return null;
+}
+
 /** Resolve a numbered special whose absent MAL id would otherwise trust any upstream title match. */
 async function continuedSpecialPart(media) {
   const title = media.title.english || media.title.romaji || media.title.native || '';
@@ -595,7 +629,8 @@ async function sourceProblem(sites = null) {
   const parts = [];
   if (catalogue.length) parts.push(`the source sites ${catalogue.map(s => s.name).join(' and ')} could not be reached (${catalogue.map(s => s.error || `answered ${s.status}`).join(', ')})`);
   if (playback.length) parts.push(`the video hosts ${playback.map(s => s.name).join(' and ')} could not be reached (${playback.map(s => s.error || `answered ${s.status}`).join(', ')})`);
-  const text = parts.join('; ').replaceAll('TimeoutError', 'timed out');
+  // A plain page where a secure one belongs: something in between answers for the site.
+  const text = parts.join('; ').replaceAll('TimeoutError', 'timed out').replaceAll('ERR_SSL_WRONG_VERSION_NUMBER', 'this network, a VPN or an antivirus seems to block it');
   return text && ` ${text[0].toUpperCase()}${text.slice(1)}.`;
 }
 
@@ -692,8 +727,16 @@ async function buildPlan(anilistId) {
       }
     }
     if (episodes) {
+      const options = [{ source: 'anikoto', siteId: entry.siteId, offset }];
+      const rest = merged ? null : await restOfPart(media, own?.episodes).catch(() => null);
+      if (rest) {
+        const start = own.episodes.length;
+        options[0].count = start;
+        options.push({ source: 'anikoto', anikotoId: rest.slug, siteId: rest.slug, offset: -start, count: rest.episodes.length });
+        episodes = [...episodes, ...rest.episodes.map(e => ({ ...e, num: Number(e.num) + start }))];
+      }
       const titles = merged ? Promise.resolve(episodes) : ourTitles(media, episodes).catch(() => episodes);
-      return { ok: true, weak, show, options: [{ source: 'anikoto', siteId: entry.siteId, offset }], episodes, titles };
+      return { ok: true, weak, show, options, episodes, titles };
     }
   }
 
@@ -835,7 +878,9 @@ async function resolveWatch(search, req, finished = () => false) {
     if (!plan.ok) return { status: 404, body: JSON.stringify({ error: plan.error }) };
     blind = plan.blind;
     for (const [name, value] of Object.entries(plan.show || {})) q.set(name, value);
-    options.push(...(plan.options?.length ? plan.options : [{ source: q.get('source') || 'anikoto', offset: 0 }]));
+    // A season kept in two entries: only the one that holds this episode is asked.
+    const holds = o => !o.count || (Number(q.get('ep')) + o.offset >= 1 && Number(q.get('ep')) + o.offset <= o.count);
+    options.push(...(plan.options?.length ? plan.options.filter(holds) : [{ source: q.get('source') || 'anikoto', offset: 0 }]));
   } else {
     options.push({ source: q.get('source') || 'anikoto', offset: 0 });
   }
@@ -893,11 +938,51 @@ async function resolveWatch(search, req, finished = () => false) {
     const bare = !said || /^(not found|notfound|all servers failed|no source could play that episode\.?)$/i.test(said);
     // The reason is added once: a message that already carries it is left alone.
     const reason = blocked && !said.includes(blocked.trim()) ? blocked : '';
-    const error = (bare ? 'This part of the show could not be found on the streaming sources.' : said) + reason;
+    const error = (bare ? 'This part of the show could not be found on the streaming sources.' : reason ? said.replace(/([^.!?])$/, '$1.') : said) + reason;
     const data = { ...(final.data || {}), error };
     return { ...final, body: JSON.stringify(data), data };
   }
   return final;
+}
+
+// The sites that are good at one dub language. Each takes the show, the episode
+// and our part's titles, and answers { url, referer, server } or null.
+const DUB_SITES = { de: germanDub };
+const DUB_SITE_BUDGET = 15e3;
+
+/** The episode from the site for this dub language, once it is known to play. */
+async function dubSiteStream(q, want) {
+  const anilistId = q.get('anilistId'), ep = Number(q.get('ep'));
+  if (q.has('server') || !anilistId || !Number.isInteger(ep) || ep < 1) return null;
+  const [media, plan] = await Promise.all([mediaOf(anilistId), planFor(anilistId)]);
+  const found = await DUB_SITES[want](media, ep, (await plan.titles) || plan.episodes);
+  if (!found) return null;
+  const data = {
+    anilistId: Number(anilistId), episode: ep, type: 'dub', dubLang: want, dubLangs: [want],
+    source: 'dub-site', server: found.server, availableServers: [], playbackMode: 'hls', subtitles: [],
+    hlsProxyUrl: `/api/proxy/hls?${new URLSearchParams({ url: found.url, ref: found.referer })}`,
+  };
+  const r = { status: 200, data };
+  const text = await readPlaylist(r, 8500);
+  return text && await mediaPlays(text, playlistQuery(r), 9000) ? r : null;
+}
+
+/** The usual sources first; the language's own site when they do not have that dub. */
+async function resolveDub(search, req, finished) {
+  const q = new URLSearchParams(search);
+  const want = q.get('type') === 'dub' ? normalizeDubLang(q.get('dubLang')) : '';
+  if (!DUB_SITES[want]) return resolveWatch(search, req, finished);
+  // Asked at the same time, so a viewer does not wait for one after the other.
+  const site = firstAnswer(dubSiteStream(q, want).catch(err => {
+    console.error(`[stream] the ${want} dub site:`, err?.message || err);
+    return null;
+  }), DUB_SITE_BUDGET, null);
+  const r = await resolveWatch(search, req, finished);
+  if (!r || r.data?.dubLang === want) return r;
+  const other = await site;
+  if (!other) return r;
+  if (r.status === 200) other.data.dubLangs = [...new Set([want, r.data?.dubLang || 'en', ...(r.data?.dubLangs || [])])];
+  return { ...other, body: JSON.stringify(other.data) };
 }
 
 /** The answer when something did not answer in time - and what was wrong with it. */
@@ -1233,7 +1318,7 @@ export async function proxyJson(req, res, rest, search) {
     }
   }
   const job = rest === '/watch' ? withProviders(q,
-    finished => resolveWatch(search, req, finished),
+    finished => resolveDub(search, req, finished),
     (name, params, signal) => providerWatch(name, params, signal, mediaOf))
     : upstreamJson(rest, search, req, 120000);
   if (cacheable) {

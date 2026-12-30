@@ -18,6 +18,9 @@ pub struct PersistentState {
     pub settings: Settings,
     #[serde(default)]
     pub continue_hidden: BTreeSet<i64>,
+    /// Shows that never appear on Home.
+    #[serde(default)]
+    pub hidden: BTreeSet<i64>,
     #[serde(default)]
     pub journal: Vec<EpisodeEvent>,
     #[serde(default)]
@@ -36,6 +39,7 @@ impl Default for PersistentState {
             reading: BTreeMap::new(),
             settings: Settings::default(),
             continue_hidden: BTreeSet::new(),
+            hidden: BTreeSet::new(),
             journal: Vec::new(),
             watched: BTreeMap::new(),
             marked_unwatched: BTreeMap::new(),
@@ -67,6 +71,13 @@ pub struct PlaybackProgress {
     pub t: f64,
     pub dur: f64,
     pub at: i64,
+}
+
+impl PlaybackProgress {
+    /// Is there something of the episode to come back to?
+    pub fn resumable(&self) -> bool {
+        self.ep > 0 && self.t > 20. && self.dur - self.t > 30.
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -112,7 +123,12 @@ impl PersistentState {
     }
 
     pub fn in_library(&self, id: i64) -> bool {
-        self.library.get(&id).is_some_and(LibraryEntry::in_library)
+        self.library.get(&id).is_some_and(LibraryEntry::in_library) || self.started(id)
+    }
+
+    /// In the middle of an episode, and not taken out of Continue watching.
+    pub fn started(&self, id: i64) -> bool {
+        self.playback.contains_key(&id) && !self.continue_hidden.contains(&id)
     }
 
     pub fn watched_episodes(&self, id: i64) -> BTreeSet<u32> {
@@ -125,9 +141,12 @@ impl PersistentState {
 
     pub fn library_ids(&self) -> Vec<i64> {
         self.library
-            .iter()
-            .filter(|(_, entry)| entry.in_library())
-            .map(|(id, _)| *id)
+            .keys()
+            .chain(self.playback.keys())
+            .copied()
+            .filter(|&id| self.in_library(id))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
             .collect()
     }
 

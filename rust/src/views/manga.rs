@@ -1,4 +1,4 @@
-use super::browse::{BrowseSelect, SelectOption, init_outside_close};
+use super::browse::{BrowseSelect, SelectOption, init_outside_close, metadata_options};
 use crate::{
     app::AppContext,
     components::{ErrorMessage, Loading, MangaCardView, PageHead, Rail},
@@ -14,15 +14,21 @@ pub fn Manga() -> Element {
     let mut input = use_signal(|| context.state.read().manga_search.clone());
     let mut search = use_signal(|| context.state.read().manga_search.clone());
     let mut sort = use_signal(String::new);
-    let mut sort_open = use_signal(|| false);
+    let mut tag = use_signal(String::new);
+    let mut open_select = use_signal(|| "");
     let mut pages = use_signal(|| 1_u32);
     let request = use_resource(move || {
         let api = context.api.clone();
         let base = api.base().to_owned();
         let search = search();
         let sort = sort();
+        let tag = tag();
         let pages = pages();
-        async move { load_pages(&api, &base, &search, &sort, pages).await }
+        async move { load_pages(&api, &base, &search, &tag, &sort, pages).await }
+    });
+    let tags = use_resource(move || {
+        let api = context.api.clone();
+        async move { api.get("/api/manga/tags").await }
     });
     let mut saved = context
         .state
@@ -43,7 +49,7 @@ pub fn Manga() -> Element {
     rsx! {
         div { class: "page manga-catalogue",
             PageHead { title: heading, subtitle: "Browse and read manga, with progress kept on this device." }
-            if !saved.is_empty() && search().is_empty() {
+            if !saved.is_empty() && search().is_empty() && tag().is_empty() {
                 section { class: "manga-continue", id: "manga-continue", aria_label: "Continue reading",
                     div { class: "row-head", h2 { class: "section-title", "Continue reading" span { "Pick up where you stopped." } } }
                     Rail { id: "manga-continue", for entry in saved {
@@ -60,6 +66,18 @@ pub fn Manga() -> Element {
                     input { r#type: "search", placeholder: "Search manga", maxlength: "100", value: "{input}", oninput: move |event| input.set(event.value()) }
                 }
                 BrowseSelect {
+                    name: "tag",
+                    label: "Tags",
+                    value: tag(),
+                    options: metadata_options(&tags, "tags", &[]),
+                    any: "Any",
+                    find: true,
+                    multi: true,
+                    open: open_select() == "tag",
+                    on_open: move |open| open_select.set(if open { "tag" } else { "" }),
+                    on_change: move |value| { tag.set(value); pages.set(1); },
+                }
+                BrowseSelect {
                     name: "sort",
                     label: "Sort",
                     value: sort(),
@@ -70,20 +88,21 @@ pub fn Manga() -> Element {
                     ],
                     any: if search().is_empty() { "Most popular" } else { "Best match" },
                     align: "right",
-                    open: sort_open(),
-                    on_open: move |open| sort_open.set(open),
+                    open: open_select() == "sort",
+                    on_open: move |open| open_select.set(if open { "sort" } else { "" }),
                     on_change: move |value| { sort.set(value); pages.set(1); },
                 }
                 button { class: "btn btn-primary", r#type: "submit", "Search" }
-                button { id: "browse-close-selects", r#type: "button", hidden: true, onclick: move |_| sort_open.set(false) }
+                button { id: "browse-close-selects", r#type: "button", hidden: true, onclick: move |_| open_select.set("") }
             }
-            {render_results(&request, pages)}
+            {render_results(&request, !tag().is_empty(), pages)}
         }
     }
 }
 
 fn render_results(
     request: &Resource<Result<Value, crate::api::ApiError>>,
+    tagged: bool,
     mut pages: Signal<u32>,
 ) -> Element {
     let snapshot = request.read();
@@ -104,7 +123,7 @@ fn render_results(
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             rsx! {
-                if media.is_empty() { div { class: "empty-state", h2 { "No manga match" }, p { "Try another title or a shorter search." } } }
+                if media.is_empty() { div { class: "empty-state", h2 { "No manga match" }, p { if tagged { "Try removing a tag." } else { "Try another title or a shorter search." } } } }
                 else { div { class: "grid", for manga in media { MangaCardView { key: "{manga.id}", manga } } } }
                 if has_next { div { class: "d-actions", justify_content: "center", margin_top: "28px", button { class: "btn btn-ghost", onclick: move |_| pages += 1, "Load more" } } }
             }
@@ -116,6 +135,7 @@ async fn load_pages(
     api: &crate::api::ApiClient,
     base: &str,
     search: &str,
+    tag: &str,
     sort: &str,
     pages: u32,
 ) -> Result<Value, crate::api::ApiError> {
@@ -125,6 +145,9 @@ async fn load_pages(
         let mut query = url::form_urlencoded::Serializer::new(String::new());
         if !search.trim().is_empty() {
             query.append_pair("search", search.trim());
+        }
+        if !tag.is_empty() {
+            query.append_pair("tag", tag);
         }
         if !sort.is_empty() {
             query.append_pair("sort", sort);

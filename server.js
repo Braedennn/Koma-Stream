@@ -19,7 +19,7 @@ import { castControl, castNext, castPlay, castStatus, findDevices } from './serv
 import { addDownload, listDownloads, removeDownload, savedShow, sendDownload } from './server/library.js';
 import { sendReport } from './server/report.js';
 import { requestMyAnimeList } from './server/myanimelist.js';
-import { browseManga, suggestManga, mangaDetails, mangaChapters, mangaChapter, mangaCover, mangaPage } from './server/manga.js';
+import { browseManga, suggestManga, mangaTags, mangaDetails, mangaChapters, mangaChapter, mangaCover, mangaPage } from './server/manga.js';
 import { initPresence, setPresence, clearPresence, publicStatus, shutdownPresence } from './server/presence.js';
 import { spawn } from 'node:child_process';
 
@@ -50,6 +50,7 @@ const API = [
   [/^\/api\/suggest$/, api.suggest],
   [/^\/api\/manga$/, browseManga],
   [/^\/api\/manga\/suggest$/, suggestManga],
+  [/^\/api\/manga\/tags$/, mangaTags],
   [/^\/api\/manga\/chapter\/([A-Za-z0-9_-]{1,80})$/i, (query, [id]) => mangaChapter(id)],
   [/^\/api\/manga\/([0-9a-f-]{36})$/i, (query, [id]) => mangaDetails(id)],
   [/^\/api\/manga\/([0-9a-f-]{36})\/chapters$/i, (query, [id]) => mangaChapters(id, query.get('source') || 'auto')],

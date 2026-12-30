@@ -291,6 +291,7 @@ fn surprise(mut context: AppContext) {
                         && media.average_score.unwrap_or(0) >= 72
                         && !media.genres.iter().any(|genre| genre == "Hentai")
                         && !context.state.read().saved.in_library(media.id)
+                        && !context.state.read().saved.hidden.contains(&media.id)
                 })
                 .collect::<Vec<_>>();
             if !good.is_empty() {
@@ -554,7 +555,23 @@ pub fn MediaCard(
     };
     let mut menu = use_signal(|| false);
     let mut loaded = use_signal(|| false);
-    let in_library = context.state.read().saved.in_library(id);
+    // Read from the merged library, so a list on the account counts as well.
+    let (in_library, mark, mark_label) = {
+        let library = use_context::<crate::account::Account>().library;
+        let saved = library.read();
+        if !saved.in_library(id) {
+            (false, "plus", "Add to your library")
+        } else {
+            match crate::views::stage(&media, saved.library.get(&id), saved.started(id)) {
+                "planned" => (true, "calendar", "Plan to watch"),
+                "watching" => (true, "play", "Continue watching"),
+                "done" => (true, "check", "Watched"),
+                "hold" => (true, "clock", "On hold"),
+                "dropped" => (true, "thumbs-down", "Dropped"),
+                _ => (true, "bookmark", "In your library"),
+            }
+        }
+    };
     let title = media.name().to_owned();
     let score = media.score();
     let hover = [
@@ -604,13 +621,13 @@ pub fn MediaCard(
                     if progress && total > 0 { span { class: "bar", i { style: "width:{percent}%" } } }
                 }
                 div { class: "aud-row", "data-audio-badge": id, aria_hidden: "true", crate::audio::Badge { id } }
-                button { class: "quick", r#type: "button", "data-list": id, "data-shelf-open": id, aria_pressed: in_library, aria_expanded: menu(), aria_haspopup: "menu", aria_label: if in_library { "In your library" } else { "Add to your library" }, title: if in_library { "In your library" } else { "Add to your library" },
+                button { class: "quick", r#type: "button", "data-list": id, "data-shelf-open": id, aria_pressed: in_library, aria_expanded: menu(), aria_haspopup: "menu", aria_label: mark_label, title: mark_label,
                     onclick: move |event| {
                         event.prevent_default();
                         event.stop_propagation();
                         menu.toggle();
                     },
-                    Icon { name: if in_library { "check" } else { "plus" } }
+                    Icon { name: mark }
                 }
                 if menu() { ShelfMenu { id, menu } }
                 if dismiss {
@@ -695,6 +712,16 @@ pub fn MediaRow(
     #[props(default)] continuing: bool,
 ) -> Element {
     let context = use_context::<AppContext>();
+    let state = context.state.read();
+    // A hidden show stays off Home; the ranked row keeps everyone's real place.
+    let items = items
+        .into_iter()
+        .enumerate()
+        .filter(|(_, media)| state.route != Route::Home || !state.saved.hidden.contains(&media.id))
+        .collect::<Vec<_>>();
+    if items.is_empty() {
+        return rsx! {};
+    }
     let rail_id = format!(
         "rail-{}",
         title
@@ -716,7 +743,7 @@ pub fn MediaRow(
                 }
             }
             Rail { id: rail_id.clone(), wide,
-                for (index, media) in items.into_iter().enumerate() {
+                for (index, media) in items {
                     if continuing {
                         crate::views::ContinueCard { key: "{media.id}", media }
                     } else if media.latest.is_some() {
@@ -777,6 +804,9 @@ fn ShelfMenu(id: i64, mut menu: Signal<bool>) -> Element {
         .get(&id)
         .cloned()
         .unwrap_or_default();
+    let hidden = context.state.read().saved.hidden.contains(&id);
+    // The tick follows the account's list too, until one is picked here.
+    let marked = use_context::<crate::account::Account>().library.read().library.get(&id).map(|entry| entry.status.clone()).unwrap_or_default();
     rsx! {
         div { class: "shelf-menu", role: "menu", "popover":"auto", aria_label:"Add to your library",
             onmounted: move |_| {
@@ -795,14 +825,15 @@ fn ShelfMenu(id: i64, mut menu: Signal<bool>) -> Element {
                 });
             },
             p { "Add to library" }
-            for (status,label,icon) in [("list","My list","bookmark"),("Planning","Plan to watch","calendar"),("Watching","Continue watching","play"),("Completed","Watched","check"),("On hold","On hold","clock"),("Dropped","Dropped","x")] {
-                button { r#type:"button", role:if status=="list" {"menuitemcheckbox"} else {"menuitemradio"},
-                    aria_checked: if status=="list" {entry.listed} else {entry.status==status},
+            for (status,label,icon) in [("list","My list","bookmark"),("Planning","Plan to watch","calendar"),("Watching","Continue watching","play"),("Completed","Watched","check"),("On hold","On hold","clock"),("Dropped","Dropped","thumbs-down"),("hidden","Hide from Home","eye-off")] {
+                button { r#type:"button", role:if matches!(status,"list"|"hidden") {"menuitemcheckbox"} else {"menuitemradio"},
+                    aria_checked: if status=="list" {entry.listed} else if status=="hidden" {hidden} else {marked==status},
                     onclick:move |_|{
                         menu.set(false);
                         let mut added=false;
                         context.update_saved(|saved|{
                             if status=="list" {added=saved.toggle_list(id);return}
+                            if status=="hidden" {added=!saved.hidden.remove(&id);if added{saved.hidden.insert(id);}return}
                             let item=saved.library.entry(id).or_default();
                             added=item.status!=status;
                             item.status=if added {status.into()} else {String::new()};
@@ -811,7 +842,11 @@ fn ShelfMenu(id: i64, mut menu: Signal<bool>) -> Element {
                             if added && status=="Watching"{saved.continue_hidden.remove(&id);}
                         });
                         let verb=if added {"Added to"} else {"Removed from"};
-                        context.state.write().notice=Some(format!("{verb} {label}"));
+                        context.state.write().notice=Some(match (status,added) {
+                            ("hidden",true) => "Hidden from Home. Find it under Hidden in your Library".into(),
+                            ("hidden",false) => "Shown on Home again".into(),
+                            _ => format!("{verb} {label}"),
+                        });
                     },
                     span { class:"lead", Icon {name:icon} }
                     span { class:"lbl", "{label}" }

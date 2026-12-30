@@ -18,11 +18,11 @@ pub fn Home() -> Element {
     match &*snapshot {
         None => rsx! { SkeletonHome {} },
         Some(Err(error)) => rsx! { ErrorMessage { message: error.to_string() } },
-        Some(Ok(data)) => render_home(data.clone()),
+        Some(Ok(data)) => render_home(data.clone(), &context.state.read().saved.hidden),
     }
 }
 
-fn render_home(data: serde_json::Value) -> Element {
+fn render_home(data: serde_json::Value, hidden: &BTreeSet<i64>) -> Element {
     let trending = media_list(&data, "trending");
     let airing = media_list(&data, "airing");
     let top = media_list(&data, "top");
@@ -31,7 +31,10 @@ fn render_home(data: serde_json::Value) -> Element {
         trending.clone()
     } else {
         airing.clone()
-    };
+    }
+    .into_iter()
+    .filter(|media| !hidden.contains(&media.id))
+    .collect::<Vec<_>>();
     let banners = pool
         .iter()
         .filter(|media| media.banner_image.is_some())
@@ -133,6 +136,8 @@ fn Hero(items: Vec<Media>) -> Element {
     let mut current = use_signal(|| 0_usize);
     let mut paused = use_signal(|| false);
     let len = items.len();
+    // Hiding a show can leave fewer slides than the one that was up.
+    let shown = current() % len;
     let reduced = context.state.read().saved.settings.reduce_motion;
     rsx! {
         section { class: if paused() || reduced { "hero paused" } else { "hero" }, aria_roledescription: "carousel", aria_label: "Spotlight",
@@ -142,13 +147,13 @@ fn Hero(items: Vec<Media>) -> Element {
             onfocusout: move |_| paused.set(false),
             div { class: "hero-inner",
                 for (index, media) in items.iter().cloned().enumerate() {
-                    HeroSlide { key: "{media.id}", media, index, total: len, active: current() == index }
+                    HeroSlide { key: "{media.id}", media, index, total: len, active: shown == index }
                 }
                 if len > 1 {
                     div { class: "hero-ctrl",
                         button { class: "icon-btn", r#type: "button", aria_label: "Previous slide", onclick: move |_| current.set((current() + len - 1) % len), Icon { name: "left" } }
                         div { class: "dots", for index in 0..len {
-                            button { class: if current() == index { "dot on" } else { "dot" }, r#type: "button", aria_label: "Show slide {index + 1}", onclick: move |_| current.set(index), i { onanimationend: move |_| { if !reduced && current()==index {current.set((index+1)%len);} } } }
+                            button { class: if shown == index { "dot on" } else { "dot" }, r#type: "button", aria_label: "Show slide {index + 1}", onclick: move |_| current.set(index), i { onanimationend: move |_| { if !reduced && shown==index {current.set((index+1)%len);} } } }
                         } }
                         button { class: "icon-btn", r#type: "button", aria_label: "Next slide", onclick: move |_| current.set((current() + 1) % len), Icon { name: "right" } }
                     }
@@ -236,7 +241,7 @@ fn HeroSlide(media: Media, index: usize, total: usize, active: bool) -> Element 
     }
 }
 
-fn continuation(
+pub(super) fn continuation(
     saved: &crate::state::PersistentState,
     m: &Media,
 ) -> Option<(u32, Option<u32>, String, u32)> {

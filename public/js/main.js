@@ -1,6 +1,6 @@
 // App shell: client-side routing, header state, search suggestions, My list syncing.
 import { api } from './api.js';
-import { libraryIds, toggleList, watchedIds, hideFromContinue } from './store.js';
+import { isHidden, libraryIds, toggleList, watchedIds, hideFromContinue } from './store.js';
 import { openShelfMenu } from './library.js';
 import { $, $$, esc, errorBox, icon, meta, name, pretty, score, small, syncListButton, toast } from './ui.js';
 import { home } from './views/home.js';
@@ -742,6 +742,8 @@ function syncList() {
 }
 addEventListener('koma:store', syncList);
 addEventListener('koma:shelf', syncList);
+addEventListener('koma:continue', syncList);
+addEventListener('koma:remote-continue', syncList);
 syncList();
 
 /* ---------- header search with suggestions ---------- */
@@ -858,7 +860,8 @@ surprise?.addEventListener('click', async () => {
       && a.status !== 'NOT_YET_RELEASED'
       && (a.averageScore || 0) >= 72
       && !(a.genres || []).includes('Hentai')
-      && !mine.has(a.id);
+      && !mine.has(a.id)
+      && !isHidden(a.id);
     for (let attempt = 0; attempt < 3; attempt++) {
       const page = 1 + (Math.random() * 8 | 0); // top 8 score-sorted pages: good, never fame-only
       const { media } = await api(`/browse?sort=SCORE_DESC&page=${page}`);
