@@ -13,12 +13,12 @@ InstallDir "$LOCALAPPDATA\Programs\Koma Rust"
 RequestExecutionLevel user
 SetCompressor /SOLID zlib
 BrandingText "Koma"
-VIProductVersion "1.16.1.0"
-VIAddVersionKey "ProductVersion" "1.16.1"
+VIProductVersion "1.16.2.0"
+VIAddVersionKey "ProductVersion" "1.16.2"
 VIAddVersionKey "ProductName" "Koma"
 VIAddVersionKey "FileDescription" "Koma for Windows Setup"
 VIAddVersionKey "LegalCopyright" "TotallyNoire"
-VIAddVersionKey "FileVersion" "1.16.1"
+VIAddVersionKey "FileVersion" "1.16.2"
 !define MUI_WELCOMEPAGE_TITLE "Welcome to Koma"
 !define MUI_WELCOMEPAGE_TEXT "Setup will install Koma for your Windows account. If Koma is open, Setup closes it.$\r$\n$\r$\nYour saved progress and sign-in will stay on this device."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Koma.exe"
@@ -34,7 +34,7 @@ VIAddVersionKey "FileVersion" "1.16.1"
 ; behind by a crash. Close only the programs that run from this install folder.
 !macro CloseKoma
   System::Call 'kernel32::SetEnvironmentVariable(t "KOMA_DIR", t "$INSTDIR\")'
-  nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | Where-Object { $$_.Name -in 'Koma.exe','node.exe','python.exe' -and $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$env:KOMA_DIR, 'OrdinalIgnoreCase') } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force; Wait-Process -Id $$_.ProcessId -Timeout 10 }"`
+  nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | Where-Object { $$_.Name -in 'Koma.exe','node.exe','python.exe','ffmpeg.exe' -and $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$env:KOMA_DIR, 'OrdinalIgnoreCase') } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force; Wait-Process -Id $$_.ProcessId -Timeout 10 }"`
   Pop $0
 !macroend
 
@@ -108,6 +108,8 @@ Section
   File "..\LICENSE"
   SetOutPath "$INSTDIR\runtime"
   File /oname=node.exe "${NODE_EXE}"
+  File "target\ffmpeg.exe"
+  File "target\ffmpeg-LICENSE.txt"
   File "..\server.js"
   File "..\package.json"
   File "target\auth.json"
@@ -136,7 +138,7 @@ Section
   Goto done
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "Koma (Rust)"
-  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "1.16.1"
+  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "1.16.2"
   WriteRegStr HKCU "${REGKEY}" "Publisher" "TotallyNoire"
   WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\Koma.exe"

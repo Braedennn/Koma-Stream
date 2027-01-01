@@ -2,6 +2,8 @@ mod account;
 pub mod api;
 mod audio;
 mod download;
+#[cfg(windows)]
+mod draw;
 mod integrations;
 pub mod app;
 pub mod components;

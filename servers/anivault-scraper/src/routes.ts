@@ -629,6 +629,7 @@ router.get('/proxy/subtitle', async (req: Request, res: Response) => {
 
 router.get('/proxy/video', async (req: Request, res: Response) => {
   const url = req.query.url as string | undefined;
+  const ref = /^https?:\/\/[^/]/i.test(String(req.query.ref || '')) ? String(req.query.ref) : 'https://animeheaven.me/';
   if (!url) return res.status(400).json({ error: 'Missing ?url=' });
   if (!/^https?:\/\//i.test(url)) return res.status(400).json({ error: '?url must be absolute http(s)' });
 
@@ -640,8 +641,8 @@ router.get('/proxy/video', async (req: Request, res: Response) => {
       headers: {
         'User-Agent': 'Mozilla/5.0',
         'Accept': '*/*',
-        'Referer': 'https://animeheaven.me/',
-        'Origin': 'https://animeheaven.me',
+        'Referer': ref,
+        'Origin': new URL(ref).origin,
         ...(req.headers.range ? { Range: req.headers.range } : {}),
       },
       validateStatus: (status) => (status >= 200 && status < 300) || status === 206,

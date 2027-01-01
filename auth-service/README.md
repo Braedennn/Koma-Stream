@@ -11,6 +11,7 @@ The deployed endpoints are:
 https://koma-anilist-auth.vercel.app/api/anilist
 https://koma-anilist-auth.vercel.app/api/myanimelist
 https://koma-anilist-auth.vercel.app/api/report
+https://koma-anilist-auth.vercel.app/api/discord
 ```
 
 `GET` reports the configured client ID and callback so a release preflight can
@@ -22,6 +23,11 @@ PKCE `code_verifier`, and `grant_type=refresh_token` to renew a session.
 The webhook address stays on the server, because anyone who has it can post to the
 channel. `GET` says whether it is set up.
 
+`/api/discord` answers the `/announce` and `/announce-clear` commands in Discord. It
+saves the message in the `Koma-Announcements` repository, where the apps read it. The
+commands are registered when Discord first checks the address. `GET` says which
+settings are filled in.
+
 ## Deploy on Vercel
 
 1. Import this folder as a Vercel project.
@@ -30,7 +36,13 @@ channel. `GET` says whether it is set up.
    - `KOMA_ANILIST_CLIENT_SECRET` — the private application secret
    - `KOMA_MAL_CLIENT_ID` and `KOMA_MAL_CLIENT_SECRET` — the same for MyAnimeList
    - `KOMA_DISCORD_WEBHOOK` — the webhook of the channel problem reports go to
-3. Deploy. The routes are `/api/anilist`, `/api/myanimelist` and `/api/report`.
+   - `KOMA_DISCORD_PUBLIC_KEY` and `KOMA_DISCORD_BOT_TOKEN` — of the Discord application
+   - `KOMA_DISCORD_ADMINS` — the Discord user IDs that may send announcements
+   - `KOMA_GITHUB_TOKEN` — a fine-grained token with write access to the contents of
+     `Koma-Announcements` and nothing else
+3. Deploy. The routes are `/api/anilist`, `/api/myanimelist`, `/api/report` and
+   `/api/discord`.
+4. For the commands, set the Discord application's Interactions Endpoint URL to `/api/discord`.
 
 `server.mjs` is a loopback test server with the same handler:
 

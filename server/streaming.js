@@ -15,7 +15,9 @@ import { showData } from './show-data.js';
 import { withProviders, providerWatch } from './stream-providers.js';
 import { addressOf, rest as restSite } from './site-limit.js';
 import { germanDub } from './aniworld.js';
-import { AUDIO_LANG, audioLanguageName, chooseAudio, dubLangs, normalizeDubLang, trackLang } from './audio-lang.js';
+import { frenchDub, italianDub, russianDub, spanishDub } from './dub-sites.js';
+import { kickAssDub, kickAssEpisode } from './kickassanime.js';
+import { AUDIO_LANG, audioLanguageName, audioTracks, chooseAudio, dubLangs, normalizeDubLang, trackLang } from './audio-lang.js';
 import { anikotoCandidates, anikotoEntry, anikotoEpisodes, findProven, generic, heavenSearch, matchOffset, parseTitle, pickPart, samePart, searchTitle } from './part-map.js';
 
 import { streamingBase as BASE } from './backend-ports.js';
@@ -159,10 +161,13 @@ async function masterPlaylist(search, ms = 30000) {
   if (!r.ok) throw Object.assign(new Error(`The playlist could not be read (${r.status}).`), { body: (await r.text().catch(() => '')).slice(0, 200) });
   const text = await r.text();
   if (text.trimStart().startsWith('#EXTM3U') && (!text.includes('#EXTINF') || text.includes('#EXT-X-ENDLIST'))) {
-    if (masters.size >= 128) masters.delete(masters.keys().next().value);
-    masters.set(search, { at: Date.now(), text });
+    keepMaster(search, text);
   }
   return text;
+}
+function keepMaster(search, text) {
+  if (masters.size >= 128) masters.delete(masters.keys().next().value);
+  masters.set(search, { at: Date.now(), text });
 }
 
 /** The query behind a watch answer's playlist URL. */
@@ -252,6 +257,26 @@ async function mediaPlays(master, search, ms = 20000) {
     return !head.startsWith('#EXTM3U') && !/^(?:<!doctype|<html|\{\s*"error")/i.test(head);
   } catch (err) {
     console.error('[stream] the first media segment did not load:', err?.message || err);
+    return false;
+  }
+}
+
+/** One playlist for the same video in several qualities. */
+export const qualityPlaylist = (qualities, ref) => ['#EXTM3U', ...qualities.flatMap(({ height, url }) => [
+  `#EXT-X-STREAM-INF:BANDWIDTH=${height * 3000},RESOLUTION=${Math.round(height * 16 / 9)}x${height}`,
+  `/api/proxy/hls?${new URLSearchParams({ url, ref })}`,
+]), ''].join('\n');
+
+/** A video file that answers with something other than an error page. */
+async function filePlays(search) {
+  try {
+    const r = await call('/api/proxy/video', search, { headers: { range: 'bytes=0-4095', accept: '*/*' } }, { signal: AbortSignal.timeout(9000) });
+    const reader = r.body?.getReader();
+    const { value } = await reader?.read() || {};
+    await reader?.cancel().catch(() => {});
+    return r.ok && Buffer.from(value || []).toString('latin1', 4, 8) === 'ftyp';
+  } catch (err) {
+    console.error('[stream] the video file did not load:', err?.message || err);
     return false;
   }
 }
@@ -412,7 +437,7 @@ async function malEpisodes(malId) {
 async function ourTitles(media, siteEpisodes) {
   const titles = new Map();
   for (const e of siteEpisodes || []) if (e?.num) titles.set(Number(e.num), e);
-  const named = [...titles.values()].every(e => !generic(e.title));
+  const named = titles.size && [...titles.values()].every(e => !generic(e.title));
   if (!named) {
     const mal = await malEpisodes(media.idMal).catch(() => []);
     for (const e of mal) {
@@ -945,39 +970,98 @@ async function resolveWatch(search, req, finished = () => false) {
   return final;
 }
 
-// The sites that are good at one dub language. Each takes the show, the episode
-// and our part's titles, and answers { url, referer, server } or null.
-const DUB_SITES = { de: germanDub };
+// The sites that are good at one language; Japanese means with English subtitles. Each takes the show, the episode
+// and a way to get our part's titles, and answers { url, referer, server } or null.
+const DUB_SITES = {
+  de: [async (media, ep, titles) => germanDub(media, ep, await titles())],
+  en: [(media, ep) => kickAssEpisode(media, ep, 'en-US')],
+  es: [spanishDub],
+  fr: [frenchDub],
+  it: [italianDub],
+  ja: [(media, ep) => kickAssEpisode(media, ep, 'ja-JP')],
+  ru: [russianDub],
+};
+/** KickAssAnime has every other dub too, so it is asked along with the language's own site. */
+const dubSites = lang => (['en', 'ja'].includes(lang) ? DUB_SITES[lang] : [...(DUB_SITES[lang] || []), (media, ep) => kickAssDub(media, ep, lang)]);
 const DUB_SITE_BUDGET = 15e3;
+const BACKUP_AFTER = 6e3; // a source that hangs is not waited for any longer than this
 
-/** The episode from the site for this dub language, once it is known to play. */
-async function dubSiteStream(q, want) {
+/** Our part's episode titles, also when the usual sources are out of reach: the episode database has them too. */
+async function dubTitles(media, anilistId) {
+  const plan = await firstAnswer(planFor(anilistId), 5000, null);
+  const titles = (await plan?.titles) || plan?.episodes;
+  return titles?.length ? titles : ourTitles(media, []);
+}
+
+/** The episode from one language's site, once it is known to play - in `want` when its playlist has that too. */
+async function dubSiteStream(q, ask, site, want) {
   const anilistId = q.get('anilistId'), ep = Number(q.get('ep'));
   if (q.has('server') || !anilistId || !Number.isInteger(ep) || ep < 1) return null;
-  const [media, plan] = await Promise.all([mediaOf(anilistId), planFor(anilistId)]);
-  const found = await DUB_SITES[want](media, ep, (await plan.titles) || plan.episodes);
+  const media = await mediaOf(anilistId);
+  if (!media) return null;
+  const found = await ask(media, ep, () => dubTitles(media, anilistId));
   if (!found) return null;
+  const dub = site !== 'ja';
   const data = {
-    anilistId: Number(anilistId), episode: ep, type: 'dub', dubLang: want, dubLangs: [want],
-    source: 'dub-site', server: found.server, availableServers: [], playbackMode: 'hls', subtitles: [],
+    anilistId: Number(anilistId), episode: ep, type: dub ? 'dub' : 'sub', ...(dub && { dubLang: site, dubLangs: [site] }),
+    source: 'language-site', server: found.server, availableServers: [], playbackMode: 'hls',
+    subtitles: (found.subtitles || []).map(s => ({ ...s, url: `/api/proxy/subtitle?${new URLSearchParams({ url: s.url, ref: found.referer })}` })),
     hlsProxyUrl: `/api/proxy/hls?${new URLSearchParams({ url: found.url, ref: found.referer })}`,
   };
   const r = { status: 200, data };
+  if (found.mp4) {
+    const search = `?${new URLSearchParams({ url: found.url, ref: found.referer })}`;
+    Object.assign(data, { playbackMode: 'mp4', hlsProxyUrl: null, mp4ProxyUrl: `/api/proxy/video${search}` });
+    return await filePlays(search) ? r : null;
+  }
+  if (found.qualities) {
+    // This site has a playlist per quality and some slow servers. In one playlist the player
+    // can go around a slow piece. Its address is the best quality's, for when this copy is gone.
+    data.hlsProxyUrl = data.hlsProxyUrl.replace('&ref=', `${encodeURIComponent('#all')}&ref=`);
+    keepMaster(playlistQuery(r), qualityPlaylist(found.qualities, found.referer));
+  }
   const text = await readPlaylist(r, 8500);
-  return text && await mediaPlays(text, playlistQuery(r), 9000) ? r : null;
+  if (!text || !await mediaPlays(text, playlistQuery(r), 9000)) return null;
+  // Several languages in one playlist: the player has to be told which one plays.
+  const tracks = audioTracks(text);
+  const unnamed = tracks.length === 1 && !trackLang(tracks[0]);
+  if (unnamed || !tracks.length && found.ownVideo) {
+    if (!await found.ownVideo?.()) return null;
+  } else if (tracks.length) {
+    const lang = [want, site].find(l => chooseAudio(text, l, { strict: true }).ok);
+    if (!lang) return null;
+    if (dub) Object.assign(data, { dubLang: lang, dubLangs: dubLangs(text) });
+    data.hlsProxyUrl += `&lang=${lang}`;
+  }
+  return r;
+}
+
+/** The first site of a language that has an episode which plays, or null. */
+const dubSite = (q, site, want = site) => firstAnswer(Promise.any(dubSites(site).map(async ask => {
+  const r = await dubSiteStream(q, ask, site, want).catch(err => {
+    console.error(`[stream] a ${site} dub site:`, err?.message || err);
+  });
+  return r || Promise.reject(new Error('Nothing to play'));
+})).catch(() => null), DUB_SITE_BUDGET, null);
+
+/** The usual sources, and the backup site once they fail or hang. The first one that plays wins. */
+async function watchOrBackup(search, req, finished, q, want) {
+  const usual = resolveWatch(search, req, finished);
+  const early = await firstAnswer(usual.catch(() => null), BACKUP_AFTER, null);
+  if (early?.status === 200 || finished?.()) return early;
+  const plays = work => work.then(r => (r?.status === 200 ? r : Promise.reject(new Error('Nothing to play'))));
+  const backup = dubSite(q, want === 'ja' ? 'ja' : 'en', want).then(r => r && { ...r, body: JSON.stringify(r.data) });
+  return Promise.any([plays(usual), plays(backup)]).catch(() => usual);
 }
 
 /** The usual sources first; the language's own site when they do not have that dub. */
 async function resolveDub(search, req, finished) {
   const q = new URLSearchParams(search);
-  const want = q.get('type') === 'dub' ? normalizeDubLang(q.get('dubLang')) : '';
-  if (!DUB_SITES[want]) return resolveWatch(search, req, finished);
+  const want = q.get('type') === 'dub' ? normalizeDubLang(q.get('dubLang')) : 'ja';
+  if (['ja', 'en'].includes(want)) return watchOrBackup(search, req, finished, q, want);
   // Asked at the same time, so a viewer does not wait for one after the other.
-  const site = firstAnswer(dubSiteStream(q, want).catch(err => {
-    console.error(`[stream] the ${want} dub site:`, err?.message || err);
-    return null;
-  }), DUB_SITE_BUDGET, null);
-  const r = await resolveWatch(search, req, finished);
+  const site = dubSite(q, want);
+  const r = await watchOrBackup(search, req, finished, q, want);
   if (!r || r.data?.dubLang === want) return r;
   const other = await site;
   if (!other) return r;

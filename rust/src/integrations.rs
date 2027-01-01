@@ -56,6 +56,10 @@ fn bridge(base: &str) -> String {
             &controller(include_str!("../../public/js/dub-alerts.js")),
         )
         .replace(
+            "/* ANNOUNCEMENT */",
+            &controller(include_str!("../../public/js/announcement.js")),
+        )
+        .replace(
             "/* CAPTIONS */",
             &controller(&format!("const CC_STYLE ={style}")),
         )

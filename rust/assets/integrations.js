@@ -20,6 +20,7 @@ const streamWatch = ({anilistId, ep, type}) => new Promise(resolve => {
 });
 /* CAPTIONS */
 /* DUBS */
+/* ANNOUNCEMENT */
 /* ICONS */
 /* REPORT */
 /* PREVIEWS */
@@ -118,5 +119,6 @@ window.komaFeatures={
   }));},
   dubs(ids){checkDubs(ids,'koma.dubs',({id,episode,title})=>tell(`${title} · Episode ${episode} is now dubbed`,id,episode)).catch(()=>{});}
 };
+initAnnouncements();
 dioxus.send({event:'ready'});
 await dioxus.recv();

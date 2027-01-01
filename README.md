@@ -22,11 +22,12 @@ platform, no runtime dependencies, no console windows.
 - MangaDex catalogue with paged or continuous reading and local resume points,
   and a chapter source switch: MangaDex, WeebCentral or Atsumaru
 - Episode downloads as MP4 on computers and phones: one episode, a few or a whole
-  season, with separate subtitles where the source has them
+  season, with subtitles where the source has them: as a file or, on Windows, in the picture
 - A Downloads page that plays saved episodes without internet
 - Casting from the phone to a TV with Google Cast
 - New dub alerts, and dub markers in the episode list
 - A Report a problem button that sends the error to the developer
+- Announcements from the developer that pop up once in every app
 - Weekly airing schedule in your timezone
 - Local library, progress and preferences, with optional two-way AniList or
   MyAnimeList sync
@@ -68,7 +69,7 @@ embedded players and picture-in-picture use the original video.
 | Android TV | `Koma-<version>-tv.apk` | [`android/`](android/README.md) |
 | iPhone | `Koma-<version>.ipa`, installed with AltStore or Sideloadly | [`ios/`](ios/build.sh) |
 
-The current release is **1.16.1**. The Windows and Android apps check GitHub's
+The current release is **1.16.2**. The Windows and Android apps check GitHub's
 latest release, verify the `sha256:` digest, and ask before installing. The Linux
 app says when there is a new version and opens its download page.
 
@@ -114,7 +115,8 @@ Requirements vary by target; each component README has the exact toolchain.
 # Shared runtime (compiles AniVault, fetches portable Python)
 node tools/stage-runtime.mjs
 
-# Windows installer (Rust + NSIS + WebView2)
+# Windows installer (Rust + NSIS + WebView2). tools/build-ffmpeg.sh, run on Ubuntu,
+# makes ffmpeg.exe and its license file; put both in rust/target first.
 ./rust/build-installer.ps1
 
 # Android phone + TV (JDK 17/21, SDK 34, NDK 26.1.10909125, Gradle 8.7)
@@ -166,6 +168,9 @@ cargo test --manifest-path rust/Cargo.toml --locked
 - [AniVault-Scraper](https://github.com/SH0MIK/Anivault-Scraper) — streaming API
 - [AllManga.to-API](https://github.com/walterwhite-69/AllManga.to-API) — catalogue API
 - [hls.js](https://github.com/video-dev/hls.js) — HLS playback
+- [FFmpeg](https://ffmpeg.org), [x264](https://www.videolan.org/developers/x264.html) and
+  [libass](https://github.com/libass/libass) — drawing subtitles into saved videos on Windows (GPL v3,
+  a separate program next to Koma)
 
 Site typography uses Sora and Inter under the SIL Open Font License.
 

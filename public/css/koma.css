@@ -964,6 +964,8 @@ html.dlg-open, html.dlg-open body { overflow: hidden; }
 .modal-err { color: var(--live) !important; font-size: 13px !important; margin: -4px 0 0; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .modal .fine { font-size: 12.5px; margin: -4px 0 0; }
+#announcement p { max-height: 55vh; overflow-y: auto; white-space: pre-line; overflow-wrap: anywhere; }
+#announcement p:empty { display: none; }
 .dl-pick { display: grid; gap: 8px; font-size: 13px; }
 .dl-pick [data-dl-quality] { padding: 0; }
 .dl-pick .seg-ctl:has([data-dl-quality]) { grid-template-columns: repeat(4, 1fr); }

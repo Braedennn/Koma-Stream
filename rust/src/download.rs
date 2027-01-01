@@ -3,6 +3,8 @@ use crate::{app::AppContext, icons::Icon, state::Settings, views::{CaptionGrid, 
 use dioxus::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(windows)]
+use crate::draw;
+#[cfg(windows)]
 use std::{io::Write, os::windows::ffi::OsStrExt, path::Path, time::Duration};
 
 /// What the popup offers to save.
@@ -33,10 +35,19 @@ fn chosen<'a>(settings: &'a Settings, key: &str, usual: &'a str) -> &'a str {
     settings.download.get(key).map_or(usual, String::as_str)
 }
 
+/// Most people don't want subtitles with a dub, so that is a choice of its own.
+fn subs_key(dub: bool) -> &'static str {
+    if dub { "dubSubs" } else { "subs" }
+}
+
+fn subtitles(settings: &Settings, dub: bool) -> &str {
+    chosen(settings, subs_key(dub), if dub { "none" } else { "srt" })
+}
+
 /// How the subtitles are to look: as in Koma, with the changes made in the popup.
-fn look(settings: &Settings) -> BTreeMap<String, String> {
+fn look(settings: &Settings, dub: bool) -> BTreeMap<String, String> {
     let mut look = caption_look(&settings.caption_style);
-    if chosen(settings, "subs", "srt") == "own" {
+    if subtitles(settings, dub) == "own" {
         look.extend(settings.download.iter().filter(|(key, _)| key.starts_with("cc")).map(|(key, value)| (key.clone(), value.clone())));
     }
     look
@@ -50,10 +61,9 @@ fn choices(settings: &Settings, dub: bool) -> String {
     if !quality.is_empty() {
         query.append_pair("quality", quality);
     }
-    match chosen(settings, "subs", "srt") {
-        _ if dub => {}
+    match subtitles(settings, dub) {
         "mine" | "own" => {
-            query.append_pair("subs", "ass").extend_pairs(look(settings));
+            query.append_pair("subs", "ass").extend_pairs(look(settings, dub));
         }
         plain => {
             query.append_pair("subs", plain);
@@ -99,12 +109,17 @@ pub fn DownloadDialog() -> Element {
     let picked = PICKED();
     let settings = context.state.read().saved.settings.clone();
     let quality = chosen(&settings, "quality", "").to_owned();
-    let subs = chosen(&settings, "subs", "srt").to_owned();
+    let dub = offer.kind.starts_with("dub");
+    let kind = if dub { "dub" } else { "sub" };
+    let subs = subtitles(&settings, dub).to_owned();
     let styled = matches!(subs.as_str(), "mine" | "own");
-    let look = look(&settings);
+    #[cfg(windows)]
+    let draws = draw::converter().is_some();
+    #[cfg(not(windows))]
+    let draws = false;
+    let look = look(&settings, dub);
     let shown = serde_json::json!(look);
     let set = move |key: String, value: String| context.update_saved(|saved| { saved.settings.download.insert(key, value); });
-    let kind = if offer.kind.starts_with("dub") { "dub" } else { "sub" };
     rsx! {
         dialog { class: "modal", id: "downloads", aria_labelledby: "downloads-title",
             onmounted: move |_| { document::eval("document.getElementById('downloads')?.showModal()"); },
@@ -143,30 +158,31 @@ pub fn DownloadDialog() -> Element {
                         }
                     }
                     p { class: "fine", "Not every video comes in every quality. Koma then saves the closest one." }
-                    if kind == "sub" {
-                        div { class: "dl-pick", role: "radiogroup", aria_label: "Subtitles", b { "Subtitles" }
-                            div { class: "seg-ctl",
-                                for (value, text) in SUBTITLES {
-                                    button { key: "{value}", r#type: "button", role: "radio", "data-dl-subs": value, aria_checked: subs == value, onclick: move |_| set("subs".into(), value.into()), "{text}" }
-                                }
+                    div { class: "dl-pick", role: "radiogroup", aria_label: "Subtitles", b { "Subtitles" }
+                        div { class: "seg-ctl",
+                            for (value, text) in SUBTITLES {
+                                button { key: "{value}", r#type: "button", role: "radio", "data-dl-subs": value, aria_checked: subs == value, onclick: move |_| set(subs_key(dub).into(), value.into()), "{text}" }
                             }
                         }
-                        if styled {
-                            div {
-                                if subs == "own" { CaptionGrid { prefs: look, on_change: move |(key, value)| set(key, value) } }
-                                // A list, as only there a new key draws it anew: it has to follow every change.
-                                for shown in [shown] {
-                                    div { key: "{shown}", class: "cc-preview", onmounted: move |_| { document::eval(&format!("window.komaFeatures?.look({shown})")); }, span { "Subtitles" } }
-                                }
+                    }
+                    if styled {
+                        div {
+                            if subs == "own" { CaptionGrid { prefs: look, on_change: move |(key, value)| set(key, value) } }
+                            // A list, as only there a new key draws it anew: it has to follow every change.
+                            for shown in [shown] {
+                                div { key: "{shown}", class: "cc-preview", onmounted: move |_| { document::eval(&format!("window.komaFeatures?.look({shown})")); }, span { "Subtitles" } }
                             }
                         }
-                        p { class: "fine",
-                            match subs.as_str() {
-                                "none" => "Some videos have subtitles built into the picture. Those stay.",
-                                "srt" => "A small .srt file next to the video. Works in almost every player, which decides how it looks.",
-                                _ => "A small .ass file next to the video that keeps this look. Works in VLC, MX Player and mpv. If yours shows no subtitles, pick Plain.",
-                            }
+                    }
+                    p { class: "fine",
+                        match subs.as_str() {
+                            "none" => "Some videos have subtitles built into the picture. Those stay.",
+                            "srt" => "A small .srt file next to the video. Works in almost every player, which decides how it looks.",
+                            _ if draws => "Drawn into the picture in this look, so every player shows them. Takes a few more minutes per episode, and they can’t be turned off later.",
+                            _ => "A small .ass file next to the video that keeps this look. If your player doesn’t follow it, pick Plain.",
                         }
+                        if dub && subs != "none" { " With a dub, some episodes only have subtitles for signs and songs." }
+                        if subs != "none" && !(styled && draws) { " Koma’s Downloads page, VLC and mpv show it by themselves. In Windows Media Player, open the subtitles menu and pick “Choose subtitle file”." }
                     }
                     p { class: "fine", "Saved as {kind}, one after another. An episode is often 100 to 500 MB." }
                     div { class: "modal-actions",
@@ -182,6 +198,19 @@ pub fn DownloadDialog() -> Element {
 
 #[cfg(not(windows))]
 fn start(_: AppContext, _: Offer) {}
+
+/// What became of an episode's subtitles.
+#[cfg(windows)]
+#[derive(Clone, Copy, PartialEq)]
+enum Subtitles {
+    /// The source has none apart from the picture.
+    None,
+    Lost,
+    Beside,
+    Drawn,
+    /// They should have been drawn in, but are in a file next to the video.
+    NotDrawn,
+}
 
 /// Why an episode wasn't saved, and whether trying the next one makes sense.
 #[cfg(windows)]
@@ -241,6 +270,7 @@ fn start(mut context: AppContext, offer: Offer) {
             None
         };
         let (mut saved, mut row, mut missed, mut last, mut place, mut other) = (0, 0, Vec::new(), String::new(), String::new(), Vec::new());
+        let mut became = Vec::new();
         for (at, episode) in list.iter().copied().enumerate() {
             if *STOP.peek() {
                 break;
@@ -250,10 +280,11 @@ fn start(mut context: AppContext, offer: Offer) {
             }
             *JOB.write() = Some((list.clone(), at, "Finding the video…".into()));
             match save(context, &offer, episode, &extra, folder.as_deref()).await {
-                Ok(Some((path, height))) => {
+                Ok(Some((path, height, subtitles))) => {
                     if quality.parse::<f64>().is_ok_and(|wanted| (height - wanted).abs() > wanted * 0.05) {
                         other.push(episode.to_string());
                     }
+                    became.push((episode, subtitles));
                     saved += 1;
                     PICKED.write().remove(&episode); // what stays picked is still to do
                     row = 0;
@@ -281,7 +312,7 @@ fn start(mut context: AppContext, offer: Offer) {
         let mut text = if stopped {
             if saved > 0 { format!("Stopped. {saved} of {} episodes were saved in {place}.", list.len()) } else { "Stopped. Nothing was saved.".into() }
         } else if missed.is_empty() {
-            if list.len() == 1 { format!("Saved {place}") } else { format!("All {saved} episodes are saved in {place}.") }
+            if list.len() == 1 { format!("Saved {place}.") } else { format!("All {saved} episodes are saved in {place}.") }
         } else {
             let missed = missed.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
             let some = if saved > 0 { format!("{saved} of {} episodes were saved. ", list.len()) } else { String::new() };
@@ -289,6 +320,21 @@ fn start(mut context: AppContext, offer: Offer) {
         };
         if !other.is_empty() {
             text += &format!(" Episode {} didn’t come in {quality}p, so you got the closest quality.", other.join(", "));
+        }
+        let which = |kind| became.iter().filter(|(_, became)| *became == kind).map(|(episode, _)| episode.to_string()).collect::<Vec<_>>().join(", ");
+        if !which(Subtitles::Beside).is_empty() {
+            text += " The subtitles are in a small file next to the video.";
+        }
+        let (plain, bare, lost) = (which(Subtitles::NotDrawn), which(Subtitles::None), which(Subtitles::Lost));
+        if !plain.is_empty() {
+            text += &format!(" The subtitles couldn’t be drawn into episode {plain}, so they are in a small file next to it.");
+        }
+        if !bare.is_empty() && !extra.contains("subs=none") {
+            let picture = if offer.kind == "sub" { " They are usually in the picture already." } else { "" };
+            text += &format!(" Episode {bare} has no separate subtitles.{picture}");
+        }
+        if !lost.is_empty() {
+            text += &format!(" The subtitles of episode {lost} couldn’t be saved.");
         }
         *JOB.write() = None;
         // Something that went wrong has to be readable for longer than a passing note.
@@ -301,36 +347,97 @@ fn start(mut context: AppContext, offer: Offer) {
     });
 }
 
-/// Where the episode was saved and how tall its picture is, or nothing when the viewer changed their mind.
+/// Where the episode was saved, how tall its picture is and what became of its subtitles, or nothing when the viewer changed their mind.
 #[cfg(windows)]
-async fn save(context: AppContext, offer: &Offer, episode: u32, extra: &str, folder: Option<&Path>) -> Result<Option<(String, f64)>, Failure> {
+async fn save(context: AppContext, offer: &Offer, episode: u32, extra: &str, folder: Option<&Path>) -> Result<Option<(String, f64, Subtitles)>, Failure> {
     let query = format!("anilistId={}&ep={episode}&type={}&{extra}", offer.anime_id, offer.kind.replace('-', "&dubLang="));
     let info = context.api.get(&format!("/api/download/info?{query}")).await?;
     let name = info["name"].as_str().ok_or("The video has no name.")?;
-    let target = match folder {
-        Some(folder) => folder.join(name),
-        None => match rfd::AsyncFileDialog::new().set_file_name(name).save_file().await {
+    let subtitles = info["subtitles"].as_str().and_then(|name| Path::new(name).extension());
+    // A look of one's own is drawn into the picture. Such a video has a name of its own, so both kinds can be kept.
+    let drawn = name.strip_suffix(").mp4").filter(|_| subtitles.is_some_and(|kind| kind == "ass") && draw::converter().is_some()).map(|name| format!("{name}, with subtitles).mp4"));
+    let suggested = drawn.as_deref().unwrap_or(name);
+    let mut target = match folder {
+        Some(folder) => folder.join(suggested),
+        None => match rfd::AsyncFileDialog::new().set_file_name(suggested).save_file().await {
             Some(file) => file.path().to_owned(),
             None => return Ok(None),
         },
     };
     // A season that was stopped goes on where it was; only whole files carry this name.
-    if (folder.is_none() || !target.exists()) && !fetch(context, "video", &query, &target).await? {
+    let there = folder.is_some() && target.exists();
+    let mut became = if drawn.is_some() { Subtitles::Drawn } else { Subtitles::None };
+    if !there && drawn.is_some() {
+        let beside = target.parent().ok_or("That folder can’t be used.")?;
+        let video = tempfile::NamedTempFile::new_in(beside)?.into_temp_path();
+        if !fetch(context, "video", &query, &video).await? {
+            return Ok(None);
+        }
+        match draw_in(context, &query, &video, &target).await? {
+            Some(true) => {}
+            Some(false) => {
+                became = Subtitles::NotDrawn;
+                if let Some(folder) = folder {
+                    target = folder.join(name);
+                }
+                video.persist(&target).map_err(|error| error.error)?;
+            }
+            None => return Ok(None),
+        }
+    } else if !there && !fetch(context, "video", &query, &target).await? {
         return Ok(None);
     }
     // Players load subtitles by themselves when they carry the video's name. The video is good without them.
     let mut files = vec![target.clone()];
-    if let Some(kind) = info["subtitles"].as_str().and_then(|name| Path::new(name).extension()) {
+    if let Some(kind) = subtitles.filter(|_| became != Subtitles::Drawn) {
         let subtitles = target.with_extension(kind);
         if fetch(context, "subtitles", &query, &subtitles).await.is_ok_and(|done| done) {
             files.push(subtitles);
+            if became == Subtitles::None {
+                became = Subtitles::Beside;
+            }
+        } else {
+            became = Subtitles::Lost;
         }
     }
     // Puts it on the Downloads page. The file is good without it.
     let mut entry = info["saved"].clone();
     entry["files"] = files.iter().map(|file| file.display().to_string()).collect::<Vec<_>>().into();
     let _ = context.api.post("/api/downloads", &entry).await;
-    Ok(Some((target.display().to_string(), info["height"].as_f64().unwrap_or(0.0))))
+    Ok(Some((target.display().to_string(), info["height"].as_f64().unwrap_or(0.0), became)))
+}
+
+/// Makes `target` from the video, with its subtitles in the picture. False when that can't be done,
+/// nothing when the viewer stopped it.
+#[cfg(windows)]
+async fn draw_in(context: AppContext, query: &str, video: &Path, target: &Path) -> Result<Option<bool>, Failure> {
+    let (folder, beside) = (tempfile::tempdir()?, target.parent().ok_or("That folder can’t be used.")?);
+    if !fetch(context, "subtitles", query, &folder.path().join("s.ass")).await.unwrap_or(false) {
+        return Ok(if *STOP.peek() { None } else { Some(false) });
+    }
+    // The new video is about as large as the first, which goes away only once this one is whole.
+    if free_space(beside) < std::fs::metadata(video)?.len() * 3 / 2 {
+        return Err(Failure { why: FULL.into(), last: true });
+    }
+    let out = tempfile::NamedTempFile::new_in(beside)?.into_temp_path();
+    if draw::start(video, folder.path(), "s.ass", &out).is_err() {
+        return Ok(Some(false));
+    }
+    let done = loop {
+        if *STOP.peek() {
+            draw::stop();
+            return Ok(None);
+        }
+        if let Some(done) = draw::ended() {
+            break done;
+        }
+        say(format!("Adding the subtitles… {}%", draw::percent()));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    };
+    if done {
+        out.persist(target).map_err(|error| error.error)?;
+    }
+    Ok(Some(done))
 }
 
 #[cfg(windows)]
@@ -379,7 +486,7 @@ mod tests {
         assert_eq!(super::choices(&settings, false), "subs=srt");
         settings.caption_style.insert("ccSize".into(), "large".into());
         settings.download = [("quality", "720"), ("subs", "mine"), ("ccSize", "huge"), ("ccCustomFont", "A&B")].map(|(key, value)| (key.into(), value.into())).into();
-        assert_eq!(super::choices(&settings, true), "quality=720");
+        assert_eq!(super::choices(&settings, true), "quality=720&subs=none");
         assert!(super::choices(&settings, false).contains("ccSize=large"));
         settings.download.insert("subs".into(), "own".into());
         let own = super::choices(&settings, false);

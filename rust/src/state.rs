@@ -203,7 +203,7 @@ pub struct Settings {
     pub picture: String,
     pub subtitle_language: String,
     pub caption_style: BTreeMap<String, String>,
-    /// What to save besides the episodes: "quality", "subs", and a look (cc…) of its own.
+    /// What to save besides the episodes: "quality", "subs", "dubSubs", and a look (cc…) of its own.
     pub download: BTreeMap<String, String>,
     pub auto_next: bool,
     pub auto_season: bool,

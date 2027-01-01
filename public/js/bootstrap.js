@@ -2,6 +2,7 @@
 // libraries are read by module initializers, so main.js loads only afterwards.
 import { prepareProfiles, profilesEnabled, resumeProfile } from './profiles.js';
 import { chooseProfile } from './profile-picker.js';
+import { initAnnouncements } from './announcement.js';
 
 async function start() {
   if (profilesEnabled()) {
@@ -45,4 +46,4 @@ start().catch(error => {
   document.body.appendChild(root);
   retry.focus();
   if (tv) window.__komaTv = { key: key => { if (key === 'center') retry.click(); return true; }, back: () => true, menu: () => true };
-});
+}).finally(initAnnouncements); // also when Koma could not start: that is when a message matters most

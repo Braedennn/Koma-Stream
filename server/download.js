@@ -6,6 +6,7 @@
 // touching the picture or sound; the few that can't be stay a .ts file.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
+import { createDecipheriv } from 'node:crypto';
 import { rememberSkips } from './library.js';
 import { showData } from './show-data.js';
 import { canRepack, Mp4 } from './mp4.js';
@@ -19,18 +20,23 @@ const totals = new Map(); // episode → expected size in bytes, while it downlo
 
 const failed = (message, status = 502) => Object.assign(new Error(message), { status });
 
-/** The pieces of a media playlist in order, with the header piece when it has one. */
+/** The pieces of a media playlist in order, with the header piece when it has one. A piece that needs a key names it after a #. */
 export function pieces(playlist, base) {
   const list = [];
-  let ended = false;
+  let ended = false, lock = '';
   for (const raw of playlist.split(/\r?\n/)) {
     const line = raw.trim();
-    if (/^#EXT-X-KEY:(?!.*METHOD=NONE)/.test(line) || line.startsWith('#EXT-X-BYTERANGE')) throw failed('This stream can’t be saved as a file.');
+    if (line.startsWith('#EXT-X-KEY:')) {
+      const [, key, iv] = /METHOD=AES-128,URI="([^"]+)",IV=0x([0-9a-f]{32})$/i.exec(line) || [];
+      if (!key && !line.includes('METHOD=NONE')) throw failed('This stream can’t be saved as a file.');
+      lock = key ? `#${new URLSearchParams({ key: new URL(key, base).href, iv })}` : '';
+    }
+    if (line.startsWith('#EXT-X-BYTERANGE')) throw failed('This stream can’t be saved as a file.');
     const map = /^#EXT-X-MAP:.*URI="([^"]+)"/.exec(line);
     if (map && (list.length || /BYTERANGE/.test(line))) throw failed('This stream can’t be saved as a file.');
     if (map) list.push(new URL(map[1], base).href);
     if (line === '#EXT-X-ENDLIST') ended = true;
-    if (line && !line.startsWith('#')) list.push(new URL(line, base).href);
+    if (line && !line.startsWith('#')) list.push(new URL(line, base).href + lock);
   }
   if (!list.length || !ended) throw failed('This stream can’t be saved as a file.');
   return { list, ext: /^#EXT-X-MAP:/m.test(playlist) ? 'mp4' : 'ts' };
@@ -70,6 +76,18 @@ export function fileName(title, ep, type, lang = 'en', height = 0) {
   return `${clean || 'Anime'} - Episode ${ep} (${type === 'dub' ? `${lang === 'en' ? '' : `${audioLanguageName(lang)} `}Dub` : 'Sub'}${height ? `, ${height}p` : ''})`;
 }
 
+let lastKey = {}; // one key usually opens a whole episode
+/** A piece of the video, opened with its key when it has one. */
+export async function piece(url, options) {
+  const [from, lock] = url.split('#');
+  const bytes = await get(from, options);
+  if (!lock) return bytes;
+  const q = new URLSearchParams(lock);
+  if (lastKey.url !== q.get('key')) lastKey = { url: q.get('key'), bytes: await get(q.get('key'), options) };
+  const open = createDecipheriv('aes-128-cbc', lastKey.bytes, Buffer.from(q.get('iv'), 'hex'));
+  return Buffer.concat([open.update(bytes), open.final()]);
+}
+
 async function get(url, options = {}, tries = 4) {
   for (let i = 1; ; i++) {
     const signal = AbortSignal.any ? AbortSignal.any([AbortSignal.timeout(30000), options.signal].filter(Boolean)) : AbortSignal.timeout(30000);
@@ -96,7 +114,7 @@ export async function download(req, res, part, query) {
   if (!/^\d{1,8}$/.test(id || '') || !/^\d{1,5}$/.test(ep || '')) return json(400, { error: 'That episode link is not valid.' });
   const dubLang = normalizeDubLang(query.get('dubLang'));
   const quality = Number(query.get('quality')) || Infinity;
-  // Left out by apps from before there was a choice.
+  // Left out by apps from before there was a choice. Those get none with a dub.
   const subs = ['none', 'ass'].includes(query.get('subs')) ? query.get('subs') : 'srt';
   const key = `${id}:${ep}:${type}:${dubLang}`;
   if (part === 'progress') return json(200, { total: totals.get(key) || null });
@@ -112,7 +130,7 @@ export async function download(req, res, part, query) {
     const media = (await showData(Number(id)).catch(() => null))?.Media;
     const named = height => fileName(media?.title?.english || media?.title?.romaji || `Anime ${id}`, ep, type, stream.dubLang, height);
     const english = (stream.subtitles || []).filter(track => /^en/i.test(track.lang || track.label || ''));
-    const subtitle = type === 'sub' && subs !== 'none' && (english.find(track => !/sign|song/i.test(track.label || '')) || english[0]);
+    const subtitle = (type === 'sub' || query.has('subs')) && subs !== 'none' && (english.find(track => !/sign|song/i.test(`${track.lang} ${track.label}`)) || english[0]);
     if (part === 'subtitles') {
       if (!subtitle?.url) return json(404, { error: 'This episode has no separate subtitles.' });
       const vtt = (await get(new URL(subtitle.url, own), { signal: stop.signal })).toString();
@@ -133,7 +151,7 @@ export async function download(req, res, part, query) {
       const sound = audioTracks(text).find(track => track.uri);
       const video = variant ? await read(variant.url) : pieces(text, url);
       ({ list, ext } = video);
-      if (ext === 'ts' && canRepack(await get(list[0], { signal: stop.signal }))) { ext = 'mp4'; mp4 = new Mp4(); }
+      if (ext === 'ts' && canRepack(await piece(list[0], { signal: stop.signal }))) { ext = 'mp4'; mp4 = new Mp4(); }
       if (sound) {
         if (!mp4) throw failed('This stream can’t be saved as a file.');
         list = together(video, await read(new URL(sound.uri, url).href));
@@ -164,7 +182,7 @@ export async function download(req, res, part, query) {
     let next = 0, sent = 0;
     const fill = () => {
       while (ahead.length < AHEAD && next < list.length) {
-        const job = get(list[next++], { signal: stop.signal });
+        const job = piece(list[next++], { signal: stop.signal });
         job.catch(() => {}); // reported when its turn comes
         ahead.push(job);
       }

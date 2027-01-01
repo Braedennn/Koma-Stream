@@ -18,6 +18,7 @@ import * as subtitles from './server/subtitles.js';
 import { castControl, castNext, castPlay, castStatus, findDevices } from './server/cast.js';
 import { addDownload, listDownloads, removeDownload, savedShow, sendDownload } from './server/library.js';
 import { sendReport } from './server/report.js';
+import { announcement } from './server/announcement.js';
 import { requestMyAnimeList } from './server/myanimelist.js';
 import { browseManga, suggestManga, mangaTags, mangaDetails, mangaChapters, mangaChapter, mangaCover, mangaPage } from './server/manga.js';
 import { initPresence, setPresence, clearPresence, publicStatus, shutdownPresence } from './server/presence.js';
@@ -60,6 +61,7 @@ const API = [
   [/^\/api\/anime\/(\d+)\/episodes$/, api.episodes],
   [/^\/api\/schedule$/, api.schedule],
   [/^\/api\/latest$/, api.latest],
+  [/^\/api\/announcement$/, announcement],
 ];
 const SECURITY = {
   'X-Content-Type-Options': 'nosniff',
@@ -397,6 +399,9 @@ async function handle(req, res, { lan = false } = {}) {
         return send(req, res, error.status || 502, JSON.stringify({ error: error.message }), TYPES['.json'], extra);
       }
     }
+    // The Windows app's page has an origin of its own and reads these routes directly
+    // (dub alerts, announcements). The private routes are all answered above this line.
+    for (const [name, value] of Object.entries(desktopMediaHeaders(req.headers.origin))) res.setHeader(name, value);
     // Streaming-server passthrough routes come before the JSON API table.
     if (path.startsWith('/api/provider-media/')) return providerMedia(req, res, path);
     if (/^\/api\/proxy\/(hls|video|subtitle)$/.test(path)) return proxyMedia(req, res, path, url.search);

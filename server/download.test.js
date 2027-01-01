@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { createCipheriv } from 'node:crypto';
 import { test } from 'node:test';
-import { bestVariant, download, fileName, pieces, together, toSrt } from './download.js';
+import { bestVariant, download, fileName, piece, pieces, together, toSrt } from './download.js';
 import { assToVtt, toAss } from './subtitle-file.js';
+
+test('a piece that comes with a key is opened with it', async t => {
+  const key = Buffer.alloc(16, 7), iv = Buffer.alloc(16, 9), lock = createCipheriv('aes-128-cbc', key, iv);
+  const files = { '/key': key, '/a': Buffer.concat([lock.update('moving pictures'), lock.final()]) };
+  t.mock.method(globalThis, 'fetch', async url => new Response(files[new URL(url).pathname]));
+  const { list } = pieces(`#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="/key",IV=0x${iv.toString('hex')}\n#EXTINF:9,\n/a\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:9,\n/b\n#EXT-X-ENDLIST`, 'http://k/');
+  assert.equal(String(await piece(list[0])), 'moving pictures');
+  assert.equal(list[1], 'http://k/b');
+});
 
 test('pieces keep their order, and streams that would make a broken file are refused', () => {
   const base = 'http://k/api/proxy/hls?url=x';
@@ -43,7 +53,8 @@ test('an episode arrives as one file, and a broken one never looks finished', as
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://k');
     if (url.pathname.startsWith('/api/download/')) return download(req, res, url.pathname.slice(14), url.searchParams);
-    if (url.pathname === '/api/stream/watch') return res.end(JSON.stringify({ hlsProxyUrl: '/list', subtitles: [] }));
+    if (url.pathname === '/api/stream/watch') return res.end(JSON.stringify({ hlsProxyUrl: '/list', subtitles: url.searchParams.get('type') === 'dub' ? [{ url: '/signs', lang: 'English (Signs & Songs)' }, { url: '/full', lang: 'English' }] : [] }));
+    if (url.pathname === '/full') return res.end('WEBVTT\n\n00:01.000 --> 00:02.000\nHi');
     if (url.pathname === '/list') return res.end('#EXTM3U\n#EXTINF:9,\n/p?1\n#EXTINF:9,\n/p?2\n#EXTINF:9,\n/p?3\n#EXTINF:9,\n/p?4\n#EXT-X-ENDLIST');
     if (broken && url.search === '?2') { res.writeHead(500, { 'Retry-After': '0.01' }); return res.end(); }
     if (url.search === '?4') return void fetch(at('progress')).then(r => r.json()).then(body => { during = body.total; res.end('?4'); }).catch(() => res.destroy()); // the server may already be closing
@@ -55,6 +66,11 @@ test('an episode arrives as one file, and a broken one never looks finished', as
   t.after(() => { globalThis.fetch = realFetch; server.close(); server.closeAllConnections(); });
   const at = part => `http://127.0.0.1:${server.address().port}/api/download/${part}?anilistId=1&ep=2&type=sub`;
   assert.deepEqual(await (await fetch(at('info'))).json(), { name: 'Show - Episode 2 (Sub).ts', subtitles: null, height: 0, saved: { anilistId: '1', ep: '2', type: 'sub', dubLang: '' } });
+  // A dub only gets subtitles when they are asked for, and the full ones first.
+  const dub = (part, more = '') => fetch(at(part).replace('type=sub', `type=dub${more}`));
+  assert.equal((await (await dub('info')).json()).subtitles, null);
+  assert.equal((await (await dub('info', '&subs=srt')).json()).subtitles, 'Show - Episode 2 (Dub).srt');
+  assert.match(await (await dub('subtitles', '&subs=srt')).text(), /Hi/);
   const file = await fetch(at('video'));
   assert.match(file.headers.get('content-disposition'), /filename="Show - Episode 2 \(Sub\)\.ts"/);
   assert.equal(await file.text(), '?1?2?3?4');

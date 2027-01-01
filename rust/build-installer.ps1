@@ -16,6 +16,7 @@ if (!$PackageOnly) {
     & node ..\tools\stage-runtime.mjs
     if ($LASTEXITCODE) { throw "Runtime staging failed" }
 }
+if (!(Test-Path target\ffmpeg.exe) -or !(Test-Path target\ffmpeg-LICENSE.txt)) { throw "Build ffmpeg.exe with tools/build-ffmpeg.sh and put it, with its license file, in rust\target" }
 $webview = Join-Path $PSScriptRoot "target\WebView2Setup.exe"
 if (!(Test-Path $webview)) {
     Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $webview -UseBasicParsing
