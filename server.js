@@ -105,7 +105,7 @@ async function readBody(req, limit = 32 * 1024) {
 async function readJson(req, limit = 32 * 1024) {
   const body = await readBody(req, limit);
   if (!body.length) return {};
-  try { return JSON.parse(body.toString('utf8')); }
+  try { return JSON.parse(body.toString('utf8')) ?? {}; }
   catch { throw Object.assign(new Error('The request body is not valid JSON.'), { status: 400 }); }
 }
 
@@ -136,6 +136,7 @@ async function sendFile(req, res, file, status = 200) {
 }
 
 async function handle(req, res, { lan = false } = {}) {
+  if (!URL.canParse(req.url, 'http://localhost')) return send(req, res, 400, 'Bad request', TYPES['.txt']);
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
   const local = /^(127\.|::1$|::ffff:127\.)/i.test(req.socket?.remoteAddress || '');
@@ -457,8 +458,8 @@ async function handle(req, res, { lan = false } = {}) {
         var done=false;
         function go(){ if(done) return; done=true; location.replace(${JSON.stringify(local)}); }
         try { fetch('http://127.0.0.1:${PORT}/api/stream-status',{mode:'no-cors'}).then(go).catch(fail); } catch(e){ fail(); }
-        setTimeout(go, 2500); setTimeout(fail, 1500);
-        function fail(){ if(done) return; done=true; document.getElementById('say').textContent='Koma is not running on this machine.'; document.getElementById('alt').hidden=false; }
+        setTimeout(fail, 1500);
+        function fail(){ if(done) return; document.getElementById('say').textContent='Koma is not running on this machine.'; document.getElementById('alt').hidden=false; }
       })();
       </script></body></html>`;
     return send(req, res, 200, html, 'text/html; charset=utf-8', {

@@ -79,6 +79,7 @@ export function seasonChain(a) {
   if (chains.has(a.id)) return chains.get(a.id);
   const seen = new Set([a.id]);
   const isSeason = m => SEASON_FORMATS.includes(m.format);
+  let gap = false;
   const walk = async (rel) => {
     const out = [];
     let m = a;
@@ -88,16 +89,19 @@ export function seasonChain(a) {
       if (!e) break;
       seen.add(e.node.id);
       m = await api(`/anime/${e.node.id}`).catch(() => null);
-      if (!m) break;
+      if (!m) { gap = true; break; }
       if (isSeason(m)) out.push(m);
     }
     return out;
   };
   const p = Promise.all([walk('PREQUEL'), walk('SEQUEL')])
     .then(([before, after]) => [...before.reverse(), a, ...after])
-    .catch(() => [a]);
+    .catch(() => { gap = true; return [a]; });
   chains.set(a.id, p);
-  p.then(list => list.forEach(m => chains.has(m.id) || chains.set(m.id, p))); // same chain from any member
+  p.then(list => {
+    if (gap) return chains.delete(a.id); // an answer was missing, so the next visit asks again
+    list.forEach(m => chains.has(m.id) || chains.set(m.id, p)); // same chain from any member
+  });
   return p;
 }
 
@@ -112,6 +116,7 @@ const orders = new Map();
 export function watchOrder(a) {
   if (orders.has(a.id)) return orders.get(a.id);
   const seen = new Set([a.id]);
+  let gap = false;
   const walk = async rel => {
     const out = [];
     let m = a;
@@ -124,7 +129,7 @@ export function watchOrder(a) {
         || Number(SEASON_FORMATS.includes(b.node.format)) - Number(SEASON_FORMATS.includes(a.node.format)))[0];
       seen.add(e.node.id);
       m = await api(`/anime/${e.node.id}`).catch(() => null);
-      if (!m) break;
+      if (!m) { gap = true; break; }
       out.push(m);
     }
     return out;
@@ -142,11 +147,14 @@ export function watchOrder(a) {
     return {
       line,
       extras: (await Promise.all(picks.map(x => api(`/anime/${x.node.id}`)
-        .then(m => (m ? { rel: x.rel, m } : null)).catch(() => null)))).filter(Boolean),
+        .then(m => (m ? { rel: x.rel, m } : null)).catch(() => { gap = true; return null; })))).filter(Boolean),
     };
-  }).catch(() => ({ line: [a], extras: [] }));
+  }).catch(() => { gap = true; return { line: [a], extras: [] }; });
   orders.set(a.id, p);
-  p.then(o => o.line.forEach(m => orders.has(m.id) || orders.set(m.id, p))); // same order from any member
+  p.then(o => {
+    if (gap) return orders.delete(a.id);
+    o.line.forEach(m => orders.has(m.id) || orders.set(m.id, p)); // same order from any member
+  });
   return p;
 }
 

@@ -203,7 +203,7 @@ export async function watch(root, { params: [id], query, alive }) {
         type = 'sub';
         epNoDub = true;
         syncUrl(); syncAudioUI(); syncPresence();
-        loadStream();
+        loadStream({ keepTime: true });
         publish();
         return;
       }
@@ -494,7 +494,7 @@ export async function watch(root, { params: [id], query, alive }) {
       toast(`No ${dubLanguageName(dubLang)} dub for this episode, back to sub`);
       type = 'sub'; epNoDub = true; syncUrl(); syncAudioUI(); syncPresence();
       publish();
-      return loadStream();
+      return loadStream({ keepAt });
     }
 
     // 503 = Koma can't reach the streaming server, usually because it's still starting up

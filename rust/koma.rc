@@ -9,8 +9,8 @@ BEGIN
     BEGIN
       VALUE "ProductName", "Koma"
       VALUE "FileDescription", "Koma for Windows"
-      VALUE "FileVersion", "1.16.2"
-      VALUE "ProductVersion", "1.16.2"
+      VALUE "FileVersion", "1.16.3"
+      VALUE "ProductVersion", "1.16.3"
     END
   END
   BLOCK "VarFileInfo"

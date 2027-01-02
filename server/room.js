@@ -295,7 +295,7 @@ function readBody(req) {
       raw += c;
       if (raw.length > 64 * 1024) { req.destroy(); resolve({}); }
     });
-    req.on('end', () => { try { resolve(JSON.parse(raw || '{}')); } catch { resolve({}); } });
+    req.on('end', () => { try { resolve(JSON.parse(raw || '{}') ?? {}); } catch { resolve({}); } });
     req.on('error', () => resolve({}));
   });
 }

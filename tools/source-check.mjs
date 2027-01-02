@@ -78,9 +78,9 @@ const checks = {
   'Anikoto, sub': () => video('anikoto', FRIEREN, 1, 'sub'),
   'Anikoto, dub': () => video('anikoto', FRIEREN, 1, 'dub'),
   'AnimeHeaven': () => video('animeheaven', FRIEREN, 1, 'sub'),
-  'AniWorld, German dub': async () => { // Koma has already played its first piece when it answers
+  'German dub': async () => { // Koma has already played its first piece when it answers
     const r = await json(`/api/stream/watch?source=anikoto&anilistId=${FRIEREN}&ep=1&type=dub&dubLang=de`);
-    if (r.server !== 'Vidmoly') throw new Error('no German dub');
+    if (r.dubLang !== 'de') throw new Error('no German dub');
   },
   'MangaDex': () => manga('mangadex', EMINENCE_MANGA),
   'WeebCentral': () => manga('weebcentral', FRIEREN_MANGA),

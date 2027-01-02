@@ -64,8 +64,8 @@ test('an episode arrives as one file, and a broken one never looks finished', as
   globalThis.fetch = (url, options) => (String(url).includes('anilist.co') ? Promise.resolve(new Response('{"data":{"Media":{"title":{"english":"Show"}}}}')) : realFetch(url, options));
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   t.after(() => { globalThis.fetch = realFetch; server.close(); server.closeAllConnections(); });
-  const at = part => `http://127.0.0.1:${server.address().port}/api/download/${part}?anilistId=1&ep=2&type=sub`;
-  assert.deepEqual(await (await fetch(at('info'))).json(), { name: 'Show - Episode 2 (Sub).ts', subtitles: null, height: 0, saved: { anilistId: '1', ep: '2', type: 'sub', dubLang: '' } });
+  const at = part => `http://127.0.0.1:${server.address().port}/api/download/${part}?anilistId=99999999&ep=2&type=sub`;
+  assert.deepEqual(await (await fetch(at('info'))).json(), { name: 'Show - Episode 2 (Sub).ts', subtitles: null, height: 0, saved: { anilistId: '99999999', ep: '2', type: 'sub', dubLang: '' } });
   // A dub only gets subtitles when they are asked for, and the full ones first.
   const dub = (part, more = '') => fetch(at(part).replace('type=sub', `type=dub${more}`));
   assert.equal((await (await dub('info')).json()).subtitles, null);
@@ -78,4 +78,26 @@ test('an episode arrives as one file, and a broken one never looks finished', as
   assert.equal((await (await fetch(at('progress'))).json()).total, null);
   broken = true;
   await assert.rejects(fetch(at('video')).then(r => r.text()));
+});
+
+test('a video file goes on where the host hung up', async t => {
+  const video = Buffer.from('0123456789'.repeat(20000));
+  const ranges = [];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://k');
+    if (url.pathname.startsWith('/api/download/')) return download(req, res, url.pathname.slice(14), url.searchParams);
+    if (url.pathname === '/api/stream/watch') return res.end(JSON.stringify({ mp4ProxyUrl: '/file' }));
+    ranges.push(req.headers.range);
+    const from = Number(req.headers.range?.match(/\d+/)[0] || 0);
+    res.writeHead(from ? 206 : 200, { 'Content-Length': video.length - from });
+    if (from) return res.end(video.subarray(from));
+    res.write(video.subarray(0, 70000), () => setTimeout(() => res.destroy(), 30));
+  });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (url, options) => (String(url).includes('anilist.co') ? Promise.resolve(new Response('{"data":{"Media":{"title":{"english":"Show"}}}}')) : realFetch(url, options));
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => { globalThis.fetch = realFetch; server.close(); server.closeAllConnections(); });
+  const file = await fetch(`http://127.0.0.1:${server.address().port}/api/download/video?anilistId=99999999&ep=2&type=sub`);
+  assert.ok(Buffer.from(await file.arrayBuffer()).equals(video));
+  assert.deepEqual(ranges, [undefined, 'bytes=70000-']);
 });

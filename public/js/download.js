@@ -120,7 +120,7 @@ async function run(list) {
   paintDownload();
   // Something that went wrong has to be readable for longer than a passing note.
   if ($('#downloads')?.open) paint();
-  else if (left && !mine.stop) open();
+  else if (left && !mine.stop && !location.pathname.startsWith('/watch/')) open(); // never over a playing episode
   else toast(outcome);
 }
 

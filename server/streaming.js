@@ -1496,12 +1496,14 @@ export async function proxyMedia(req, res, path, search) {
   const controller = new AbortController();
   res.once?.('close', () => { if (!res.writableEnded) controller.abort(); });
   let upstream;
+  // Only the wait for an answer is limited: a whole video file may take many minutes to arrive.
+  const late = setTimeout(() => controller.abort(), 60000);
   try {
-    upstream = await call(path, forwarded, req, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]) });
+    upstream = await call(path, forwarded, req, { signal: controller.signal });
   } catch {
-    if (controller.signal.aborted) return;
+    if (res.destroyed) return;
     return sendJson(res, 503, OFFLINE);
-  }
+  } finally { clearTimeout(late); }
   const type = String(upstream.headers.get('content-type') || '');
   const headers = { 'Access-Control-Allow-Origin': '*' };
   for (const h of FORWARDED) {

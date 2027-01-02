@@ -170,13 +170,27 @@ export async function download(req, res, part, query) {
     running++; counted = true;
     const head = { 'Content-Type': ext === 'ts' ? 'video/mp2t' : 'video/mp4', 'Cache-Control': 'no-store', ...attachment(`${name}.${ext}`) };
     if (file) {
-      const source = await fetch(new URL(file, own), { signal: stop.signal });
-      if (!source.ok) throw failed(`The video host answered with status ${source.status}.`);
-      const size = source.headers.get('content-length');
-      if (size) totals.set(key, Number(size));
-      res.writeHead(200, { ...head, ...(size ? { 'Content-Length': size } : {}) });
-      for await (const chunk of source.body) if (!res.write(chunk)) await once(res, 'drain', { signal: stop.signal });
-      return res.end();
+      let size = 0, sent = 0;
+      for (let tries = 0; ; tries++) {
+        const source = await fetch(new URL(file, own), { signal: stop.signal, headers: sent ? { Range: `bytes=${sent}-` } : {} });
+        if (!source.ok || sent && source.status !== 206) throw failed(`The video host answered with status ${source.status}.`);
+        if (!sent) {
+          size = Number(source.headers.get('content-length'));
+          if (size) totals.set(key, size);
+          if (!res.headersSent) res.writeHead(200, { ...head, ...(size ? { 'Content-Length': size } : {}) });
+        }
+        try {
+          for await (const chunk of source.body) {
+            sent += chunk.length;
+            if (!res.write(chunk)) await once(res, 'drain', { signal: stop.signal });
+          }
+          return res.end();
+        } catch (error) {
+          // The host hung up halfway: go on from there.
+          if (stop.signal.aborted || !size || tries === 3) throw error;
+          if (sent >= size) return res.end();
+        }
+      }
     }
     const ahead = [];
     let next = 0, sent = 0;
